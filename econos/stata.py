@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 from .common import Report, load_toml
@@ -253,14 +252,16 @@ def _audit_referenced_dofiles(
     return audited
 
 
-def _recent_files(root: Path, started_ns: int) -> list[str]:
-    if not root.exists():
-        return []
-    files: list[str] = []
-    for path in root.rglob("*"):
-        if path.is_file() and path.stat().st_mtime_ns >= started_ns:
-            files.append(str(path))
-    return sorted(files)
+def _changed_files(
+    root: Path,
+    before: dict[str, FileState],
+    after: dict[str, FileState],
+) -> list[Path]:
+    return [
+        root / relative
+        for relative in _snapshot_changes(before, after)
+        if (root / relative).is_file()
+    ]
 
 
 def _audit_logs(log_paths: list[Path], report: Report) -> None:
@@ -333,6 +334,10 @@ def run_stata(
     try:
         raw_before = _raw_snapshot(project)
         external_before = _external_snapshots(external_roots)
+        logs_before = _path_snapshot(project / "logs")
+        outputs_before = _path_snapshot(project / "output")
+        root_transcript = project / f"{dofile.stem}.log"
+        transcript_before = _file_state(root_transcript) if root_transcript.is_file() else None
     except OSError as exc:
         report.add(
             "error",
@@ -340,7 +345,6 @@ def run_stata(
             f"Cannot snapshot protected data before Stata execution: {exc}",
         )
         return report
-    started_ns = time.time_ns()
     command = [stata, "-b", "do", str(dofile.relative_to(project))]
     completed: subprocess.CompletedProcess[str] | None = None
     try:
@@ -360,6 +364,9 @@ def run_stata(
     try:
         raw_after = _raw_snapshot(project)
         external_after = _external_snapshots(external_roots)
+        logs_after = _path_snapshot(project / "logs")
+        outputs_after = _path_snapshot(project / "output")
+        transcript_after = _file_state(root_transcript) if root_transcript.is_file() else None
     except OSError as exc:
         report.add(
             "error",
@@ -368,6 +375,9 @@ def run_stata(
         )
         raw_after = {}
         external_after = {}
+        logs_after = logs_before
+        outputs_after = outputs_before
+        transcript_after = transcript_before
 
     raw_changes = _snapshot_changes(raw_before, raw_after)
     if raw_changes:
@@ -387,9 +397,8 @@ def run_stata(
             root,
         )
 
-    fresh_logs = [Path(path) for path in _recent_files(project / "logs", started_ns)]
-    root_transcript = project / f"{dofile.stem}.log"
-    if root_transcript.is_file() and root_transcript.stat().st_mtime_ns >= started_ns:
+    fresh_logs = _changed_files(project / "logs", logs_before, logs_after)
+    if transcript_after is not None and transcript_after != transcript_before:
         fresh_logs.append(root_transcript)
     if fresh_logs or completed is not None:
         _audit_logs(sorted(set(fresh_logs)), report)
@@ -407,7 +416,10 @@ def run_stata(
             "exit_code": completed.returncode if completed is not None else None,
             "allow_external_commands": allow_external_commands,
             "logs": [str(path) for path in sorted(set(fresh_logs))],
-            "outputs": _recent_files(project / "output", started_ns),
+            "outputs": [
+                str(path)
+                for path in _changed_files(project / "output", outputs_before, outputs_after)
+            ],
             "stdout_tail": completed.stdout[-2000:] if completed is not None else "",
             "stderr_tail": completed.stderr[-2000:] if completed is not None else "",
             "raw_data_unchanged": not raw_changes,

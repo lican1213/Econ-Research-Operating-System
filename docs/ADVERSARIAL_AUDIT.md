@@ -18,6 +18,7 @@ unlicensed `codex-stata-for-economists` checkout are excluded from release.
 | Tables | `output_basename` could write outside the requested output directory. | Output basenames must be a single file-name component; outputs use atomic replacement. |
 | Stata | A formal do-file could invoke a shell or another runtime without an explicit trust decision. | External runtimes are blocked by default and require `--allow-external-commands`. |
 | Stata | Timeout or launch failure previously skipped the post-run data snapshot. | Protected data is rechecked after every attempted execution path. |
+| Stata | A nanosecond wall-clock cutoff could miss a newly written log on filesystems with different timestamp behavior. | Fresh logs and outputs are detected by pre/post file-state differences rather than wall-clock ordering. |
 | Provenance | Formal result paths could point outside the project. | Master do-file, source do-file, source log, and formal manuscript paths are scope checked. |
 | Results | `NaN`, infinity, fractional sample size, or non-formal rows could enter outputs. | Validation and direct render/package paths reject invalid numbers; tables use only `formal` rows. |
 | Writing | A short generic claim could falsely map a longer empirical assertion. | Claim matching requires meaningful length and substantial sentence overlap. |
