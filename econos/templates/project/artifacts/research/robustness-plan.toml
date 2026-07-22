@@ -1,0 +1,12 @@
+format_version = 1
+status = "draft"
+
+# Add one block per design threat. Do not build a generic method checklist.
+[[test]]
+test_id = "example_measurement"
+threat = "measurement_error"
+rationale = ""
+method = ""
+expected_diagnostic = ""
+result_ids = []
+status = "planned"

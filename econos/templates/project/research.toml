@@ -1,0 +1,31 @@
+format_version = 1
+
+[project]
+title = ""
+language = "zh-CN"
+target_venue = ""
+status = "draft"
+
+[research]
+question = ""
+contribution = ""
+theory_support = ""
+estimand = ""
+treatment = ""
+outcome = ""
+unit = ""
+period = ""
+
+[data]
+raw_data_policy = "read_only"
+external_roots = []
+
+[paths]
+master_dofile = "dofiles/00_master.do"
+formal_dofiles = "dofiles"
+exploratory_dofiles = "explorations"
+formal_logs = "logs"
+exploratory_logs = "explorations"
+results = "artifacts/empirical/results.csv"
+claims = "artifacts/writing/claims.jsonl"
+manuscript = "manuscript/draft.md"

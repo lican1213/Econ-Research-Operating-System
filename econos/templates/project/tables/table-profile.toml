@@ -1,0 +1,23 @@
+format_version = 1
+
+[table]
+id = "table_1"
+title = "Baseline results"
+column_ids = ["1"]
+coefficient_terms = ["treatment"]
+decimals = 3
+parenthesized = "std_error"
+star_10 = 0.10
+star_05 = 0.05
+star_01 = 0.01
+output_basename = "table_1"
+
+[labels]
+dependent_variable = "因变量"
+treatment = "Core explanatory variable"
+n = "Observations"
+controls = "Controls"
+fixed_effects = "Fixed effects"
+
+[statistics]
+rows = ["controls", "fixed_effects", "n"]

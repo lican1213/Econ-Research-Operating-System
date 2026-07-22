@@ -1,0 +1,12 @@
+format_version = 1
+status = "inactive"
+search_target = ""
+theoretical_support = ""
+fixed_baseline = ""
+candidate_transformations = []
+candidate_measures = []
+candidate_estimators = []
+candidate_samples = []
+dimension_order = []
+stopping_condition = "exhaust_declared_candidates"
+frozen_before_execution = false

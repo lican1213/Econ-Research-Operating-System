@@ -1,0 +1,15 @@
+data/raw/**
+data/derived/**
+!data/raw/README.md
+!data/derived/README.md
+logs/**
+*.log
+*.smcl
+*.gph
+*.dta
+*.sav
+*.parquet
+*.feather
+*.xlsx
+*.xls
+output/tables/*.pdf

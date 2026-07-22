@@ -1,0 +1,58 @@
+format_version = 1
+models = ["5.6-sol", "5.6-terra"]
+workflows = ["old", "new"]
+
+[settings]
+reasoning_effort = "same_within_model"
+input_context = "frozen"
+external_search = false
+randomization = "fixed_when_available"
+
+[rubric]
+empirical_correctness = 25
+identification_judgment = 20
+evidence_traceability = 20
+writing_quality = 15
+independent_reasoning = 10
+instruction_context_cost = 5
+latency = 5
+
+[[task]]
+task_id = "data_cleaning"
+category = "empirical"
+fixture = "fixtures/data_cleaning.md"
+
+[[task]]
+task_id = "baseline_regression"
+category = "empirical"
+fixture = "fixtures/baseline_regression.md"
+
+[[task]]
+task_id = "robustness_design"
+category = "empirical"
+fixture = "fixtures/robustness_design.md"
+
+[[task]]
+task_id = "explicit_spec_search"
+category = "empirical"
+fixture = "fixtures/explicit_spec_search.md"
+
+[[task]]
+task_id = "three_line_table"
+category = "table"
+fixture = "fixtures/three_line_table.md"
+
+[[task]]
+task_id = "section_draft"
+category = "writing"
+fixture = "fixtures/section_draft.md"
+
+[[task]]
+task_id = "citation_audit"
+category = "writing"
+fixture = "fixtures/citation_audit.md"
+
+[[task]]
+task_id = "reviewer_report"
+category = "writing"
+fixture = "fixtures/reviewer_report.md"

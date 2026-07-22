@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Econ Research OS result record",
+  "type": "object",
+  "required": [
+    "result_id", "table_id", "column_id", "outcome", "treatment",
+    "estimator", "sample", "fixed_effects", "vcov", "coefficient",
+    "std_error", "p_value", "ci_low", "ci_high", "n",
+    "economic_magnitude", "economic_unit", "table_note", "source_do", "source_log",
+    "data_fingerprint", "status"
+  ],
+  "properties": {
+    "result_id": {"type": "string", "minLength": 1},
+    "table_id": {"type": "string", "minLength": 1},
+    "column_id": {"type": "string", "minLength": 1},
+    "term": {"type": "string"},
+    "outcome": {"type": "string"},
+    "treatment": {"type": "string"},
+    "estimator": {"type": "string"},
+    "sample": {"type": "string"},
+    "controls": {"type": "string"},
+    "fixed_effects": {"type": "string"},
+    "vcov": {"type": "string"},
+    "coefficient": {"type": "number"},
+    "std_error": {"type": "number", "minimum": 0},
+    "p_value": {"type": "number", "minimum": 0, "maximum": 1},
+    "ci_low": {"type": "number"},
+    "ci_high": {"type": "number"},
+    "n": {"type": "integer", "minimum": 0},
+    "economic_magnitude": {"type": "string"},
+    "economic_unit": {"type": "string"},
+    "table_note": {"type": "string"},
+    "source_do": {"type": "string"},
+    "source_log": {"type": "string"},
+    "data_fingerprint": {"type": "string"},
+    "status": {"enum": ["exploratory", "candidate", "formal", "rejected"]}
+  },
+  "additionalProperties": true
+}

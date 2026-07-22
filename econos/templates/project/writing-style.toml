@@ -1,0 +1,19 @@
+format_version = 1
+
+[style]
+stance = "confident_calibrated"
+max_structure_markers_per_subsection = 3
+stacked_hedges = "block"
+limitations = "concentrated"
+repeated_connector_warning_threshold = 4
+
+structure_markers = [
+  "首先", "其次", "再次", "最后",
+  "第一", "第二", "第三",
+  "其一", "其二", "其三",
+  "一是", "二是", "三是",
+  "一方面", "另一方面"
+]
+
+logic_connectors = ["因此", "然而", "同时", "此外"]
+hedges = ["可能", "或许", "似乎", "也许", "大概", "一定程度上", "某种程度上", "不排除"]

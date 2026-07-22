@@ -1,0 +1,14 @@
+format_version = 1
+status = "draft"
+
+[[mechanism]]
+mechanism_id = "example_channel"
+classification = "channel"
+theoretical_source = ""
+prediction = ""
+falsification = ""
+measure = ""
+timing = ""
+result_ids = []
+causal_mediation_claim = false
+status = "planned"

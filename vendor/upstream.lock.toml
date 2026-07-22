@@ -1,0 +1,32 @@
+format_version = 1
+
+[[upstream]]
+name = "academic-research-skills-codex"
+url = "https://github.com/Imbad0202/academic-research-skills-codex.git"
+revision = "36cc610fca8e3935904c6c175e3a0a05c7d9b8c6"
+version = "0.1.14"
+license = "CC-BY-NC-4.0"
+redistribution = "noncommercial_with_attribution"
+default_context = false
+local_checkout = "vendor/academic-research-skills-codex"
+snapshot = "git-archive of pinned tracked tree; .git and untracked files excluded"
+
+[[upstream]]
+name = "codex-stata-for-economists"
+url = "https://github.com/maxwell2732/codex-stata-for-economists.git"
+revision = "89559254db74eaabb4e7b224c338c31454c2f027"
+version = "unversioned"
+license = "NOASSERTION; no LICENSE file at pinned revision"
+redistribution = "external_checkout_only"
+default_context = false
+local_checkout = "vendor/codex-stata-for-economists"
+
+[[upstream]]
+name = "xianzhu-skill"
+url = "local-skill"
+revision = "sha256:8e87ecad5e612be775c77490b7709b23000a46704f0cffb12f820c2ee86f2c92"
+bundle_revision = "sha256:b96952ad8b55ef17152b18a3d3c85a8edd0dba2e489eb6f0fa5cb3852e817fe1"
+version = "1.0.0"
+license = "MIT"
+redistribution = "not-vendored"
+default_context = "preflight_only_unless_explicit_spec_search"

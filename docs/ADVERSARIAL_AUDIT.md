@@ -1,0 +1,72 @@
+# Adversarial Release Audit
+
+Audit date: 2026-07-22
+
+## Scope
+
+This audit covers the publishable Econ Research OS adapter, its project
+templates, CLI, tests, evaluation fixtures, and the pinned ARS source snapshot.
+Local workspaces, raw data, generated artifacts, caches, credentials, and the
+unlicensed `codex-stata-for-economists` checkout are excluded from release.
+
+## Resolved Findings
+
+| Boundary | Attack | Resolution |
+|---|---|---|
+| Migration | A symlink in a legacy project could expose a file outside the source tree. | Migration rejects symbolic links and special files, then rechecks every source before copying. |
+| Evaluation | Model IDs or fixture paths could traverse outside the evaluation tree. | IDs use safe single-component names; fixtures must resolve below the manifest directory. |
+| Tables | `output_basename` could write outside the requested output directory. | Output basenames must be a single file-name component; outputs use atomic replacement. |
+| Stata | A formal do-file could invoke a shell or another runtime without an explicit trust decision. | External runtimes are blocked by default and require `--allow-external-commands`. |
+| Stata | Timeout or launch failure previously skipped the post-run data snapshot. | Protected data is rechecked after every attempted execution path. |
+| Provenance | Formal result paths could point outside the project. | Master do-file, source do-file, source log, and formal manuscript paths are scope checked. |
+| Results | `NaN`, infinity, fractional sample size, or non-formal rows could enter outputs. | Validation and direct render/package paths reject invalid numbers; tables use only `formal` rows. |
+| Writing | A short generic claim could falsely map a longer empirical assertion. | Claim matching requires meaningful length and substantial sentence overlap. |
+| Writing | Whitespace-only paraphrasing could map a claim while skipping the linked result-precision check. | Every mapped empirical sentence is checked against the status and precision of its linked formal results. |
+| DOCX | A compressed document or XML entity declaration could exhaust parser resources. | Entry count, expanded size, part size, DTD, and entity limits are enforced. |
+| Structured input | Ragged CSV rows or wrong TOML value types could terminate a command with a traceback. | CSV shape and configuration types are validated and returned as structured errors. |
+| Theory handoff | A row labelled `formal` could enter the Opus package with missing estimates or invalid provenance. | Every packaged formal row requires finite estimates, confidence bounds, sample size, economic magnitude, in-project do/log files, and a do-file reachable from the master. |
+| PDF preview | A LibreOffice timeout could remove the last valid preview. | Conversion runs in an isolated directory and atomically replaces the preview only after success. |
+| Publication | Local paths, caches, smoke workspaces, and browser/NSS residue could enter Git. | Release ignores these paths and scans the staged tree before publication. |
+
+## Verification
+
+The release gate runs:
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 -m compileall -q econos tests
+python3 -m econos validate workspaces/smoke-synthetic --strict
+python3 -m econos run-pipeline workspaces/smoke-synthetic \
+  --stata-bin /Applications/Stata/StataMP.app/Contents/MacOS/stata-mp --timeout 120
+python3 -m econos render-tables workspaces/smoke-synthetic
+python3 -m econos package-theory workspaces/smoke-synthetic
+```
+
+The current suite contains 53 passing tests, including dedicated adversarial
+cases for every resolved finding above. The fixed-seed Stata MP smoke pipeline
+also completes with zero errors and unchanged protected-data snapshots.
+
+## Upstream Integrity
+
+- ARS is pinned to commit `36cc610fca8e3935904c6c175e3a0a05c7d9b8c6`
+  and retained under CC BY-NC 4.0. A fresh `git archive` comparison confirmed
+  that all 2,119 snapshot files match that revision.
+- `codex-stata-for-economists` is pinned to commit
+  `89559254db74eaabb4e7b224c338c31454c2f027` but excluded from distribution
+  because that revision has no license file.
+- The local xianzhu bundle is referenced by SHA-256 and is not vendored.
+
+## Residual Risks
+
+- A Stata do-file is executable code. The wrapper audits known dangerous
+  boundaries and detects changes to declared protected roots, but it is not an
+  operating-system sandbox and cannot reverse a write. Use read-only filesystem
+  permissions or disposable data copies for irreplaceable inputs.
+- Static do-file parsing cannot resolve every macro-generated path. Every raw
+  input location must be declared in `research.toml` for runtime monitoring.
+- The writing linter enforces explicit patterns and evidence links; it does not
+  replace substantive economist or journal review.
+- The A/B harness freezes 32 cases but does not call models or establish that
+  the new workflow outperforms the old one until paired outputs are scored.
+- The vendored ARS snapshot contains inactive upstream scripts. EconOS does not
+  execute them by default; reviewers should treat `vendor/` as source material.

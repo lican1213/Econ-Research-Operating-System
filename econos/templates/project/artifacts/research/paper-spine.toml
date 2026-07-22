@@ -1,0 +1,41 @@
+format_version = 1
+
+[[section]]
+section_id = "introduction"
+purpose = "Motivate the question, identify the gap, and state the contribution."
+claim_ids = []
+result_ids = []
+citation_keys = []
+status = "planned"
+
+[[section]]
+section_id = "theory_and_hypotheses"
+purpose = "Integrate the externally supplied Opus 4.6 theory package."
+claim_ids = []
+result_ids = []
+citation_keys = []
+status = "external_pending"
+
+[[section]]
+section_id = "research_design"
+purpose = "Define data, variables, estimand, and identification."
+claim_ids = []
+result_ids = []
+citation_keys = []
+status = "planned"
+
+[[section]]
+section_id = "empirical_results"
+purpose = "Report baseline, robustness, mechanism, and heterogeneity evidence."
+claim_ids = []
+result_ids = []
+citation_keys = []
+status = "planned"
+
+[[section]]
+section_id = "conclusion"
+purpose = "State supported findings, contribution, boundaries, and implications."
+claim_ids = []
+result_ids = []
+citation_keys = []
+status = "planned"

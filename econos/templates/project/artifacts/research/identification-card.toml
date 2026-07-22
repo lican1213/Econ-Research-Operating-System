@@ -1,0 +1,17 @@
+format_version = 1
+status = "draft"
+design = ""
+estimand = ""
+treatment = ""
+outcome = ""
+comparison = ""
+timing = ""
+estimator = ""
+fixed_effects = ""
+vcov = ""
+causal_language_allowed = false
+assumptions = []
+threats = []
+diagnostics = []
+falsification_tests = []
+scope_boundaries = []

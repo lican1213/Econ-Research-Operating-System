@@ -1,0 +1,13 @@
+format_version = 1
+status = "draft"
+sources = []
+access_confirmed = false
+unit_of_observation = ""
+sample_period = ""
+variable_dictionary = ""
+sample_construction = ""
+missing_value_policy = ""
+outlier_policy = ""
+data_version = ""
+data_fingerprint = ""
+notes = []

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "econ-research-os"
+version = "1.2.0"
+description = "A lean, evidence-first operating system for empirical economics and academic writing."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Econ Research OS contributors" }]
+dependencies = []
+
+[project.scripts]
+econos = "econos.cli:main"
+
+[tool.setuptools]
+packages = ["econos"]
+
+[tool.setuptools.package-data]
+econos = ["templates/project/**/*"]
+
+[tool.unittest]
+start-directory = "tests"

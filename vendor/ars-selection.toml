@@ -1,0 +1,51 @@
+format_version = 1
+upstream_revision = "36cc610fca8e3935904c6c175e3a0a05c7d9b8c6"
+license = "CC-BY-NC-4.0"
+default_mode = "single_capability_inline"
+full_pipeline = "explicit_ars_full_only"
+source_root = "vendor/academic-research-skills-codex/skills/academic-research-suite/ars"
+excluded_by_default = [
+  "academic-pipeline state machine",
+  "mandatory phase confirmations",
+  "agent teams and hooks",
+  "generator-evaluator four-call contracts",
+  "mandatory bilingual abstract",
+  "mandatory full-paper re-emission",
+  "secondary-model dispatch",
+  "automatic theory generation"
+]
+
+[[capability]]
+name = "paper_spine"
+source = "academic-paper/agents/structure_architect_agent.md"
+adaptation = "section purpose plus claim/result/citation map; no word-count state machine"
+
+[[capability]]
+name = "argument_blueprint"
+source = "academic-paper/agents/argument_builder_agent.md"
+adaptation = "claim-evidence-reasoning links backed by local result IDs"
+
+[[capability]]
+name = "section_draft"
+source = "academic-paper/agents/draft_writer_agent.md"
+adaptation = "one requested section; confident calibrated stance; no full re-emission"
+
+[[capability]]
+name = "citation_audit"
+source = "academic-paper/agents/citation_compliance_agent.md"
+adaptation = "read-only claim/citation report; local bibliography is authoritative"
+
+[[capability]]
+name = "reviewer"
+source = "academic-paper/agents/peer_reviewer_agent.md"
+adaptation = "independent findings separated into blocking, bounded, and optional"
+
+[[capability]]
+name = "style_profile"
+source = "shared/style_calibration_protocol.md"
+adaptation = "soft exemplar profile subordinate to evidence and venue conventions"
+
+[[capability]]
+name = "submission_check"
+source = "academic-paper/agents/formatter_agent.md"
+adaptation = "final completeness audit after validate, lint, citation, and rendered-artifact checks"

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Opus theory handoff evidence",
+  "type": "object",
+  "required": [
+    "format_version", "generated_at", "research", "identification", "results",
+    "null_or_imprecise_results", "facts_requiring_explanation",
+    "prohibited_overinterpretations", "boundaries"
+  ],
+  "properties": {
+    "format_version": {"const": 1},
+    "generated_at": {"type": "string"},
+    "research": {"type": "object"},
+    "identification": {"type": "object"},
+    "results": {"type": "array"},
+    "null_or_imprecise_results": {"type": "array"},
+    "facts_requiring_explanation": {"type": "array"},
+    "prohibited_overinterpretations": {"type": "array", "items": {"type": "string"}},
+    "boundaries": {"type": "array", "items": {"type": "string"}}
+  }
+}

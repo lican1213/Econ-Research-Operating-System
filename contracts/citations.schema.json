@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Econ Research OS citation verification record",
+  "type": "object",
+  "required": ["citation_key", "status", "verified_against"],
+  "properties": {
+    "citation_key": {"type": "string", "minLength": 1},
+    "status": {"enum": ["verified", "partial", "contradicted", "unverified"]},
+    "verified_against": {"type": "string"},
+    "locator": {"type": "string"},
+    "checked_at": {"type": "string"},
+    "notes": {"type": "string"}
+  },
+  "additionalProperties": false
+}
