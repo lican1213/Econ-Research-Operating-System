@@ -11,6 +11,7 @@ from typing import Any
 
 from .common import Report, load_csv, load_toml, sha256_file, write_json, write_text
 from .docx import create_docx
+from .provenance import require_results_manifest
 
 
 def _tex_escape(value: str) -> str:
@@ -84,9 +85,11 @@ def build_table(project: Path, profile_path: Path | None = None) -> tuple[dict[s
         raise ValueError("table profile requires id, column_ids, and coefficient_terms")
 
     results_path = project / "artifacts/empirical/results.csv"
+    all_results = load_csv(results_path)
+    require_results_manifest(project, rows=all_results)
     results = [
         row
-        for row in load_csv(results_path)
+        for row in all_results
         if row.get("table_id") == table_id and row.get("status") == "formal"
     ]
     if not results:

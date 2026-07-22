@@ -10,9 +10,11 @@ from .common import Report, write_json
 from .evaluation import build_eval_matrix, write_eval_matrix
 from .migration import migrate_project
 from .project import init_project
-from .stata import run_stata
+from .router import ROUTES, activate_route, list_routes, verify_active_route
+from .stata import run_pipeline, run_stata
 from .tables import render_tables
 from .theory import package_theory
+from .theory_return import approve_theory, import_theory_return
 from .validation import validate_project
 from .writing import lint_writing
 
@@ -88,6 +90,49 @@ def _cmd_package_theory(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_import_theory(args: argparse.Namespace) -> int:
+    report = import_theory_return(
+        Path(args.project),
+        Path(args.return_json),
+        Path(args.manuscript),
+        evidence_path=Path(args.evidence) if args.evidence else None,
+    )
+    _print_report(report, args.json)
+    return 0 if report.ok else 1
+
+
+def _cmd_approve_theory(args: argparse.Namespace) -> int:
+    report = approve_theory(
+        Path(args.project),
+        reviewer=args.reviewer,
+        review_note=args.review_note,
+    )
+    _print_report(report, args.json)
+    return 0 if report.ok else 1
+
+
+def _cmd_routes(args: argparse.Namespace) -> int:
+    routes = list_routes()
+    if args.json:
+        print(json.dumps({"routes": routes}, ensure_ascii=False, indent=2))
+    else:
+        for route in routes:
+            print(f"{route['route_id']}: {route['purpose']}")
+    return 0
+
+
+def _cmd_route(args: argparse.Namespace) -> int:
+    report = activate_route(Path(args.project), args.route_id)
+    _print_report(report, args.json)
+    return 0 if report.ok else 1
+
+
+def _cmd_route_check(args: argparse.Namespace) -> int:
+    report = verify_active_route(Path(args.project), required=True)
+    _print_report(report, args.json)
+    return 0 if report.ok else 1
+
+
 def _cmd_run_stata(args: argparse.Namespace) -> int:
     project = Path(args.project).resolve()
     report = run_stata(
@@ -103,9 +148,8 @@ def _cmd_run_stata(args: argparse.Namespace) -> int:
 
 def _cmd_run_pipeline(args: argparse.Namespace) -> int:
     project = Path(args.project).resolve()
-    report = run_stata(
+    report = run_pipeline(
         project,
-        Path("dofiles/00_master.do"),
         binary=args.stata_bin,
         timeout=args.timeout,
         allow_external_commands=args.allow_external_commands,
@@ -158,7 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="econos",
         description="Lean empirical-economics and academic-writing project tools.",
     )
-    parser.add_argument("--version", action="version", version="econos 1.2.0")
+    parser.add_argument("--version", action="version", version="econos 1.3.0")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     init = subparsers.add_parser("init", help="Create a no-data paper project.")
@@ -194,6 +238,42 @@ def build_parser() -> argparse.ArgumentParser:
     theory.add_argument("--json", action="store_true")
     theory.set_defaults(handler=_cmd_package_theory)
 
+    theory_import = subparsers.add_parser(
+        "import-theory",
+        help="Validate and import a structured Opus theory return.",
+    )
+    theory_import.add_argument("project")
+    theory_import.add_argument("return_json")
+    theory_import.add_argument("manuscript")
+    theory_import.add_argument("--evidence", help="Opus evidence JSON; defaults to project/handoff/opus_evidence.json.")
+    theory_import.add_argument("--json", action="store_true")
+    theory_import.set_defaults(handler=_cmd_import_theory)
+
+    theory_approve = subparsers.add_parser(
+        "approve-theory",
+        help="Record explicit review approval for an imported Opus theory.",
+    )
+    theory_approve.add_argument("project")
+    theory_approve.add_argument("--reviewer", required=True)
+    theory_approve.add_argument("--review-note", required=True)
+    theory_approve.add_argument("--json", action="store_true")
+    theory_approve.set_defaults(handler=_cmd_approve_theory)
+
+    routes = subparsers.add_parser("routes", help="List the explicit route allowlist.")
+    routes.add_argument("--json", action="store_true")
+    routes.set_defaults(handler=_cmd_routes)
+
+    route = subparsers.add_parser("route", help="Materialize exactly one auditable task route.")
+    route.add_argument("project")
+    route.add_argument("route_id", choices=sorted(ROUTES))
+    route.add_argument("--json", action="store_true")
+    route.set_defaults(handler=_cmd_route)
+
+    route_check = subparsers.add_parser("route-check", help="Verify the active route manifest and prompt.")
+    route_check.add_argument("project")
+    route_check.add_argument("--json", action="store_true")
+    route_check.set_defaults(handler=_cmd_route_check)
+
     run_one = subparsers.add_parser("run-stata", help="Run and audit one project do-file.")
     run_one.add_argument("project")
     run_one.add_argument("dofile")
@@ -207,7 +287,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_one.add_argument("--json", action="store_true")
     run_one.set_defaults(handler=_cmd_run_stata)
 
-    run_pipeline = subparsers.add_parser("run-pipeline", help="Run and audit dofiles/00_master.do.")
+    run_pipeline = subparsers.add_parser(
+        "run-pipeline",
+        help="Run and audit the master do-file configured in research.toml.",
+    )
     run_pipeline.add_argument("project")
     run_pipeline.add_argument("--stata-bin")
     run_pipeline.add_argument("--timeout", type=int, default=1800)

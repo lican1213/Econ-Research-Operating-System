@@ -8,6 +8,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from .common import Report, load_csv, load_jsonl, load_toml
+from .provenance import verify_results_manifest
 
 
 DEFAULT_STYLE: dict[str, Any] = {
@@ -336,6 +337,9 @@ def _audit_claim_language(
         report.add("error", "result_audit_unavailable", str(exc), project / "artifacts/empirical/results.csv")
         results = []
     result_by_id = {row.get("result_id", ""): row for row in results}
+    provenance_report = verify_results_manifest(project, rows=results, required=True)
+    report.issues.extend(provenance_report.issues)
+    report.metadata["results_provenance"] = provenance_report.to_dict()
 
     if not claims:
         report.add("warning", "claim_map_empty", "Claim-evidence audit skipped because claims.jsonl is empty.", claims_path)

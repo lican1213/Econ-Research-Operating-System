@@ -16,6 +16,9 @@ from .common import (
     parse_bibtex_keys,
     relative_display,
 )
+from .provenance import verify_results_manifest
+from .router import verify_active_route
+from .theory_return import validate_theory_state
 
 
 RESULT_FIELDS = {
@@ -47,6 +50,8 @@ CLAIM_STRENGTHS = {"descriptive", "associational", "suggestive", "causal"}
 CLAIM_STATUSES = {"supported", "suggestive", "unsupported", "external_pending"}
 RESULT_STATUSES = {"exploratory", "candidate", "formal", "rejected"}
 CITATION_STATUSES = {"verified", "partial", "contradicted", "unverified"}
+REVIEW_SEVERITIES = {"blocking", "bounded", "optional"}
+REVIEW_DISPOSITIONS = {"open", "accepted", "resolved", "rejected_with_reason"}
 DOFILE_REFERENCE = re.compile(r"[\"'](?P<path>[^\"']+\.do)[\"']", re.IGNORECASE)
 
 
@@ -492,18 +497,108 @@ def _validate_linked_artifacts(project: Path, result_ids: set[str], report: Repo
                     )
 
 
+def _validate_spec_search(project: Path, report: Report) -> None:
+    path = project / "artifacts/empirical/spec-search-plan.toml"
+    plan = _safe_toml(path, report)
+    if not plan:
+        return
+    if plan.get("format_version") != 1:
+        report.add("error", "spec_search_schema", "Specification plan must use format_version=1.", path)
+    status = plan.get("status")
+    mode = plan.get("mode")
+    if status not in {"inactive", "planned", "frozen", "complete"}:
+        report.add("error", "spec_search_status", f"Invalid specification-search status: {status!r}", path)
+    if mode not in {"discovery", "confirmation"}:
+        report.add("error", "spec_search_mode", f"Invalid specification-search mode: {mode!r}", path)
+    if status in {"frozen", "complete"}:
+        for key in ("search_target", "theoretical_support", "fixed_baseline", "stopping_condition"):
+            if not nonempty(plan.get(key)):
+                report.add("error", "spec_search_incomplete", f"Frozen plan lacks {key}.", path)
+        candidate_keys = (
+            "candidate_transformations",
+            "candidate_measures",
+            "candidate_estimators",
+            "candidate_samples",
+        )
+        candidate_values = [plan.get(key, []) for key in candidate_keys]
+        if any(not isinstance(values, list) for values in candidate_values):
+            report.add("error", "spec_search_schema", "Candidate sets must be arrays.", path)
+        elif not any(values for values in candidate_values):
+            report.add("error", "spec_search_candidates", "Frozen plan has no declared candidates.", path)
+        if plan.get("frozen_before_execution") is not True:
+            report.add("error", "spec_search_not_frozen", "A frozen or complete plan must be frozen before execution.", path)
+
+
+def _validate_reviews(project: Path, *, final: bool, report: Report) -> None:
+    path = project / "artifacts/writing/review-findings.jsonl"
+    try:
+        records = load_jsonl(path)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        report.add("error", "invalid_review_findings", str(exc), path)
+        return
+    finding_ids: list[str] = []
+    for record in records:
+        line = record.pop("__line__", None)
+        finding_id = str(record.get("finding_id", "")).strip()
+        finding_ids.append(finding_id)
+        if not finding_id or not str(record.get("review_id", "")).strip() or not str(record.get("finding", "")).strip():
+            report.add(
+                "error",
+                "review_identity",
+                "Review finding requires review_id, finding_id, and finding text.",
+                path,
+                line,
+            )
+        round_value = record.get("round")
+        if not isinstance(round_value, int) or isinstance(round_value, bool) or round_value < 1:
+            report.add("error", "review_round", "Review round must be a positive integer.", path, line)
+        severity = record.get("severity")
+        disposition = record.get("disposition")
+        if severity not in REVIEW_SEVERITIES:
+            report.add("error", "review_severity", f"Invalid review severity: {severity!r}", path, line)
+        if disposition not in REVIEW_DISPOSITIONS:
+            report.add("error", "review_disposition", f"Invalid review disposition: {disposition!r}", path, line)
+        if disposition in {"resolved", "rejected_with_reason"} and not str(record.get("response", "")).strip():
+            report.add(
+                "error",
+                "review_response",
+                f"Disposition {disposition!r} requires a response.",
+                path,
+                line,
+            )
+        if final and severity == "blocking" and disposition not in {"resolved", "rejected_with_reason"}:
+            report.add(
+                "error",
+                "open_blocking_review",
+                f"Formal manuscript retains unresolved blocking finding: {finding_id}",
+                path,
+                line,
+            )
+    for repeated in sorted(duplicates(finding_ids)):
+        report.add("error", "duplicate_review_finding", f"Duplicate finding_id: {repeated}", path)
+    if final and not records:
+        report.add(
+            "error",
+            "review_missing",
+            "Formal submission requires at least one recorded independent reviewer disposition.",
+            path,
+        )
+
+
 def _validate_paper_spine(
     project: Path,
     *,
     final: bool,
     result_ids: set[str],
     claim_ids: set[str],
+    theory_status: str | None,
     report: Report,
 ) -> None:
     path = project / "artifacts/research/paper-spine.toml"
     data = _safe_toml(path, report)
     allowed_statuses = {"planned", "drafting", "external_pending", "complete"}
     section_ids: list[str] = []
+    theory_section_status: str | None = None
     sections = data.get("section", [])
     if not isinstance(sections, list):
         report.add("error", "paper_spine_schema", "section must be an array of tables.", path)
@@ -515,6 +610,8 @@ def _validate_paper_spine(
         section_id = str(section.get("section_id", "")).strip()
         section_ids.append(section_id)
         status = section.get("status")
+        if section_id == "theory_and_hypotheses":
+            theory_section_status = str(status) if status is not None else None
         if not section_id:
             report.add("error", "paper_spine_section", "paper-spine section_id is empty.", path)
         if status not in allowed_statuses:
@@ -563,6 +660,22 @@ def _validate_paper_spine(
             )
     for repeated in sorted(duplicates(section_ids)):
         report.add("error", "duplicate_section_id", f"Duplicate section_id: {repeated}", path)
+    if theory_section_status is None:
+        report.add("error", "theory_section_missing", "Paper spine lacks theory_and_hypotheses.", path)
+    elif theory_status == "external_pending" and theory_section_status != "external_pending":
+        report.add(
+            "error",
+            "theory_spine_mismatch",
+            "Paper spine advances theory before an external return is imported.",
+            path,
+        )
+    elif theory_status == "imported_unreviewed" and theory_section_status == "complete":
+        report.add(
+            "error",
+            "theory_spine_mismatch",
+            "Paper spine marks an unreviewed imported theory complete.",
+            path,
+        )
 
 
 def validate_project(project: Path, strict: bool = False) -> Report:
@@ -580,15 +693,28 @@ def validate_project(project: Path, strict: bool = False) -> Report:
         report.metadata["strict"] = True
     identification = _validate_identification(project, strict, report)
     rows, result_ids = _validate_results(project, config, strict, report)
+    manifest_report = verify_results_manifest(project, rows=rows, required=strict)
+    report.issues.extend(manifest_report.issues)
+    report.metadata["results_provenance"] = manifest_report.to_dict()
     citations = _validate_citations(project, report)
     claims = _validate_claims(project, strict, rows, citations, identification, report)
     _validate_linked_artifacts(project, result_ids, report)
+    _validate_spec_search(project, report)
+    theory_report = validate_theory_state(project, required=final)
+    report.issues.extend(theory_report.issues)
+    report.metadata["theory_state"] = theory_report.to_dict()
+    _validate_reviews(project, final=final, report=report)
+    route_report = verify_active_route(project)
+    report.issues.extend(route_report.issues)
+    if route_report.metadata.get("route_id"):
+        report.metadata["active_route"] = route_report.to_dict()
     claim_ids = {str(claim.get("claim_id", "")) for claim in claims}
     _validate_paper_spine(
         project,
         final=final,
         result_ids=result_ids,
         claim_ids=claim_ids,
+        theory_status=theory_report.metadata.get("theory_status"),
         report=report,
     )
     if final and any(row.get("status") == "formal" for row in rows) and not claims:

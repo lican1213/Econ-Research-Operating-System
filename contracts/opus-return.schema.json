@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Structurally validated external theory return",
+  "type": "object",
+  "required": ["format_version", "model", "evidence_sha256", "theory"],
+  "properties": {
+    "format_version": {"const": 1},
+    "model": {"type": "string", "minLength": 1},
+    "evidence_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "theory": {
+      "type": "object",
+      "required": [
+        "benchmark_model", "assumptions", "mechanism", "equilibrium_results",
+        "predictions", "empirical_mapping", "scope_conditions", "unresolved_tensions"
+      ]
+    }
+  }
+}

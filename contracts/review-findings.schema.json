@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Independent reviewer finding sidecar record",
+  "type": "object",
+  "required": [
+    "review_id", "finding_id", "round", "severity", "category", "finding",
+    "disposition", "response", "manuscript_change"
+  ],
+  "properties": {
+    "review_id": {"type": "string", "minLength": 1},
+    "finding_id": {"type": "string", "minLength": 1},
+    "round": {"type": "integer", "minimum": 1},
+    "severity": {"enum": ["blocking", "bounded", "optional"]},
+    "category": {"type": "string", "minLength": 1},
+    "finding": {"type": "string", "minLength": 1},
+    "disposition": {"enum": ["open", "accepted", "resolved", "rejected_with_reason"]},
+    "response": {"type": "string"},
+    "manuscript_change": {"type": "string"}
+  }
+}

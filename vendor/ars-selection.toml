@@ -1,7 +1,7 @@
 format_version = 1
 upstream_revision = "36cc610fca8e3935904c6c175e3a0a05c7d9b8c6"
 license = "CC-BY-NC-4.0"
-default_mode = "single_capability_inline"
+default_mode = "code_allowlisted_single_route_materialization"
 full_pipeline = "explicit_ars_full_only"
 source_root = "vendor/academic-research-skills-codex/skills/academic-research-suite/ars"
 excluded_by_default = [

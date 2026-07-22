@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EconOS tamper-evident formal result run manifest",
+  "type": "object",
+  "required": ["format_version", "kind", "sealed_at", "run", "ledger", "trust_boundary"],
+  "properties": {
+    "format_version": {"const": 1},
+    "kind": {"const": "econos.stata.formal-results"},
+    "sealed_at": {"type": "string"},
+    "run": {
+      "type": "object",
+      "required": [
+        "status", "entry_dofile", "dofiles", "logs", "command",
+        "command_sha256", "allow_external_commands", "ledger_rewritten_during_run",
+        "raw_data_unchanged", "external_data_unchanged"
+      ]
+    },
+    "ledger": {
+      "type": "object",
+      "required": ["path", "sha256", "size", "formal_result_ids", "data_fingerprints"]
+    },
+    "trust_boundary": {"type": "string"}
+  }
+}

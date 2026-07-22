@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 
 from econos.project import init_project
+from econos.provenance import seal_results_manifest
 
 
 def initialized_project(root: Path) -> Path:
@@ -47,7 +48,12 @@ def complete_research_contract(project: Path, causal: bool = False) -> None:
     card_path.write_text(card, encoding="utf-8")
 
 
-def add_formal_result(project: Path, *, p_value: float = 0.04) -> None:
+def add_formal_result(
+    project: Path,
+    *,
+    p_value: float = 0.04,
+    sealed: bool = True,
+) -> None:
     do_path = project / "dofiles/03_analysis/01_baseline.do"
     log_path = project / "logs/01_baseline.log"
     do_path.write_text("* deterministic test fixture\n", encoding="utf-8")
@@ -89,3 +95,19 @@ def add_formal_result(project: Path, *, p_value: float = 0.04) -> None:
     profile = profile.replace('coefficient_terms = ["treatment"]', 'coefficient_terms = ["x"]')
     profile = profile.replace('treatment = "Core explanatory variable"', 'x = "Core explanatory variable"')
     profile_path.write_text(profile, encoding="utf-8")
+
+    if sealed:
+        binary = project / ".fixture-stata"
+        binary.write_text("fixture Stata binary\n", encoding="utf-8")
+        seal_results_manifest(
+            project,
+            entry_dofile=project / "dofiles/00_master.do",
+            audited_dofiles=[do_path],
+            fresh_logs=[log_path],
+            stata_binary=binary,
+            command_arguments=["-b", "do", "dofiles/00_master.do"],
+            allow_external_commands=False,
+            ledger_rewritten_during_run=True,
+            raw_data_unchanged=True,
+            external_data_unchanged=True,
+        )

@@ -7,6 +7,7 @@ import unittest
 import zipfile
 import hashlib
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from econos.tables import _render_pdf, render_tables
@@ -24,10 +25,10 @@ class TablesAndTheoryTests(unittest.TestCase):
             stale_pdf = root / "table.pdf"
             stale_pdf.write_bytes(b"stale")
 
-            def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
                 self.assertEqual(stale_pdf.read_bytes(), b"stale")
                 self.assertTrue(any(arg.startswith("-env:UserInstallation=file://") for arg in command))
-                self.assertEqual(_["env"]["SOURCE_DATE_EPOCH"], "946684800")
+                self.assertEqual(kwargs["env"]["SOURCE_DATE_EPOCH"], "946684800")
                 conversion_directory = Path(command[command.index("--outdir") + 1])
                 (conversion_directory / "table.pdf").write_bytes(b"fresh")
                 return subprocess.CompletedProcess(command, 0, "converted", "")

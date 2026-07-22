@@ -5,7 +5,7 @@
   "required": [
     "format_version", "generated_at", "research", "identification", "results",
     "null_or_imprecise_results", "facts_requiring_explanation",
-    "prohibited_overinterpretations", "boundaries"
+    "prohibited_overinterpretations", "boundaries", "results_manifest"
   ],
   "properties": {
     "format_version": {"const": 1},
@@ -16,6 +16,15 @@
     "null_or_imprecise_results": {"type": "array"},
     "facts_requiring_explanation": {"type": "array"},
     "prohibited_overinterpretations": {"type": "array", "items": {"type": "string"}},
-    "boundaries": {"type": "array", "items": {"type": "string"}}
+    "boundaries": {"type": "array", "items": {"type": "string"}},
+    "results_manifest": {
+      "type": "object",
+      "required": ["path", "sha256", "sealed_at"],
+      "properties": {
+        "path": {"const": "artifacts/empirical/results.manifest.json"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sealed_at": {"type": "string"}
+      }
+    }
   }
 }

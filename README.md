@@ -3,129 +3,187 @@
 Econ Research OS is a lean project layer for two jobs:
 
 1. reproducible Stata-based empirical research;
-2. evidence-grounded academic writing with a trimmed, opt-in ARS workflow.
+2. evidence-grounded academic writing with trimmed, explicit ARS capabilities.
 
-Theory construction is deliberately outside the runtime. After the empirical
-table skeleton is stable, `econos package-theory` creates a bounded evidence
-package for Opus 4.6. The project does not import pAI or generate equations.
+Theory construction stays outside the runtime. After the empirical table skeleton is
+stable, EconOS packages bounded facts for Opus 4.6, validates the structured return,
+and keeps it unapproved until an explicit review decision is recorded. The project
+does not import pAI, generate equations, or infer theory from significant estimates.
 
-## Why this exists
+## Design position
 
-The project keeps methodological guardrails while removing default state
-machines, repeated personas, and whole-suite prompt loading. Ordinary Stata
-work uses only the xianzhu preflight. Specification search and `ars-full` are
-explicit modes.
+The project retains methodological and evidence boundaries while removing default
+state machines, repeated personas, whole-suite prompt loading, and automatic agent
+teams. It uses no model fine-tuning.
 
-## Quick start
+Version 1.3 makes four boundaries explicit:
+
+- `econos route` selects from a code allowlist and materializes exactly one task route;
+- `run-pipeline` seals formal results to the fresh do-files and logs from that run;
+- `import-theory` binds an Opus return to the current evidence and result-run hashes;
+- independent reviewer findings remain in a sidecar and unresolved blocking findings
+  prevent formal completion.
+
+These controls have deliberately limited claims. A route manifest is not a filesystem
+sandbox. A result manifest detects post-run edits but does not authenticate the
+analyst or prove that the econometric design is correct. Theory import validates
+structure and mappings, not the economics. The A/B harness does not prove that the
+new workflow outperforms the old one until real paired outputs are blindly scored.
+
+## Install
 
 ```bash
-python3 -m econos init workspaces/my-paper
-python3 -m econos validate workspaces/my-paper
-python3 -m econos lint-writing workspaces/my-paper/manuscript/draft.md \
-  --project workspaces/my-paper
-python3 -m econos render-tables workspaces/my-paper
-python3 -m econos package-theory workspaces/my-paper
-python3 -m econos run-pipeline workspaces/my-paper
+git clone https://github.com/lican1213/Econ-Research-Operating-System.git
+cd Econ-Research-Operating-System
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+econos init workspaces/my-paper
 ```
 
-Run the test suite with:
+Python 3.11 or newer is required. The adapter has no runtime Python dependencies.
+
+## Explicit routing
+
+List available routes, materialize one, and verify it before an agentic task:
+
+```bash
+econos routes
+econos route workspaces/my-paper empirical-ordinary
+econos route-check workspaces/my-paper
+```
+
+The selected instructions and allowlisted context are written to
+`artifacts/system/active-route.md` and `active-route.json`. The manifest records that
+hard model-context isolation is false; an external orchestrator must enforce its
+allowlist if hard isolation is required.
+
+Ordinary Stata work uses only the xianzhu preflight. Open discovery uses
+`empirical-discovery` and remains outside formal claims. A frozen comparison of
+proxies, transformations, samples, or estimators uses `empirical-spec-search` only
+after an explicit user request.
+
+## Empirical workflow
+
+Complete `research.toml` and the research artifacts, then keep formal and exploratory
+code separate:
+
+```text
+dofiles/00_master.do -> dofiles/01_clean through dofiles/04_output
+explorations/        -> diagnostics, discovery, and candidate searches
+```
+
+Run and seal the formal chain:
+
+```bash
+econos run-pipeline workspaces/my-paper
+econos validate workspaces/my-paper --strict
+econos render-tables workspaces/my-paper
+econos package-theory workspaces/my-paper
+```
+
+`run-pipeline` requires a freshly rewritten `results.csv`, fresh source logs, unchanged
+protected data, and successful Stata execution before writing
+`results.manifest.json`. Strict validation, writing lint, tables, and theory packaging
+reject a missing or mismatched manifest.
+
+Tables are deterministic views of the sealed ledger. Coefficients, uncertainty,
+stars, sample size, fixed effects, and notes are never manually supplied to rendered
+DOCX or LaTeX output. PDF is a visual preview because LibreOffice may embed
+conversion-time metadata.
+
+## Opus round trip
+
+`package-theory` creates:
+
+- `opus_theory_brief.md`;
+- `opus_evidence.json`;
+- `opus_return_contract.json`;
+- `opus_return_instructions.md`.
+
+Ask Opus 4.6 for a completed return JSON plus a Markdown theory section. Import and
+review them with:
+
+```bash
+econos import-theory workspaces/my-paper \
+  path/to/opus-return.json path/to/theory-and-hypotheses.md
+
+econos approve-theory workspaces/my-paper \
+  --reviewer "method reviewer" \
+  --review-note "Checked assumptions, derivation, predictions, and empirical mappings."
+```
+
+Import rejects stale evidence, stale result runs, unknown result IDs, incomplete
+assumptions or derivations, and inconsistent tested/untested prediction mappings.
+Approval is a recorded decision, not identity authentication. The paper-spine theory
+section must still be integrated and marked complete before formal validation passes.
+
+## Writing workflow
+
+Default routes are paper spine, one-section drafting, exemplar-function extraction,
+citation audit, independent reviewer, and submission check. `writing-ars-full` remains
+explicit opt-in.
+
+Writing uses evidence-calibrated confidence:
+
+- supported evidence receives direct wording;
+- suggestive evidence receives at most one qualifier;
+- unsupported claims stay out of the manuscript;
+- null results state that statistical support was not found;
+- causal wording requires identification permission and linked formal results.
+
+Each subsection may contain at most three sentence-initial enumerative markers.
+Stacked hedges are blocked. These explicit user requirements sit alongside, not in
+place of, claim-result-citation checks.
+
+Reviewer attacks are stored in `artifacts/writing/review-findings.jsonl`. They are not
+automatically inserted into the manuscript. Final validation blocks unresolved
+`blocking` findings while allowing reasoned rejection to remain visible in the
+sidecar.
+
+```bash
+econos lint-writing workspaces/my-paper/manuscript/draft.md \
+  --project workspaces/my-paper
+econos validate workspaces/my-paper --strict
+```
+
+## Other commands
+
+- `init`: create a no-data paper workspace.
+- `run-stata`: run and audit one do-file without sealing the complete formal ledger.
+- `migrate`: inventory or copy eligible legacy files; dry-run is the default.
+- `eval`: freeze or validate paired old/new Sol/Terra evaluation bundles; it never
+  calls a model or assigns human scores.
+
+## Upstreams and license boundary
+
+Upstream revisions are fixed in `vendor/upstream.lock.toml`. Vendored source is never
+part of the default route context.
+
+- `academic-research-skills-codex` is pinned at
+  `36cc610fca8e3935904c6c175e3a0a05c7d9b8c6` under CC BY-NC 4.0.
+- `codex-stata-for-economists` is pinned at
+  `89559254db74eaabb4e7b224c338c31454c2f027`, but that revision has no license file,
+  so its source is not redistributed.
+- the local xianzhu bundle is referenced by version and SHA-256, not vendored.
+
+The Econ Research OS adapter itself does not currently grant an open-source license.
+Read `vendor/README.md` before redistributing upstream material.
+
+## Verification and remaining evidence gap
+
+Run the local engineering gate with:
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 -m compileall -q econos tests
+mypy econos tests
 ```
 
-## Operating model
+The release audit, resolved attacks, real Stata smoke test, packaging check, and
+remaining trust boundaries are documented in `docs/ADVERSARIAL_AUDIT.md`. The response
+to the independent 5.6 Pro review is in `docs/AUDIT_RESPONSE_5_6_PRO.md`.
 
-The evidence path is:
-
-```text
-research frame -> data readiness -> identification -> baseline results
--> robustness/mechanism -> empirical package -> Opus theory package -> writing
-```
-
-These are artifacts, not a mandatory conversational state machine. A task loads
-only the playbook needed for its current output.
-
-## Commands
-
-- `init`: create a no-data paper workspace.
-- `validate`: validate research contracts, result provenance, and claims.
-- `lint-writing`: enforce confident, evidence-calibrated prose and the
-  three-structure-marker limit per subsection.
-- `render-tables`: deterministically render three-line `.docx` and `.tex`
-  tables plus a provenance manifest, with an optional LibreOffice PDF preview.
-- `package-theory`: produce the bounded Opus 4.6 handoff package.
-- `run-stata` / `run-pipeline`: locate Stata on macOS/PATH, execute in batch
-  mode, audit fresh logs, and verify that project raw data plus every declared
-  `[data].external_roots` or migrated external data root remained unchanged.
-  Shell, Python, and Java commands embedded in do-files are blocked unless the
-  reviewed run explicitly passes `--allow-external-commands`.
-- `migrate`: inventory or copy eligible files from a legacy project; dry-run is
-  the default and source files are never modified.
-- `eval`: validate an A/B evaluation bundle without calling external models.
-
-The default writing routes are paper spine, section drafting/revision, exemplar
-argument/style extraction, citation audit, reviewer simulation, and final
-submission checking. `ars-full` remains explicit opt-in only.
-
-## Upstreams
-
-Upstream provenance and license constraints are recorded in
-`vendor/upstream.lock.toml`. Vendored repositories are never part of the
-default model context. See `vendor/README.md` before syncing or redistributing
-upstream material.
-
-## License boundary
-
-The Econ Research OS adapter does not currently grant an open-source license.
-The vendored ARS snapshot remains under CC BY-NC 4.0 and preserves its upstream
-license and attribution files. The unlicensed `codex-stata-for-economists`
-source is not redistributed.
-
-## Verified implementation
-
-- `codex-stata-for-economists` is pinned at
-  `89559254db74eaabb4e7b224c338c31454c2f027`. The pinned revision has no
-  license file, so it remains an ignored local checkout and is not
-  redistributed.
-- ARS v0.1.14 is pinned at
-  `36cc610fca8e3935904c6c175e3a0a05c7d9b8c6` under CC BY-NC 4.0. Its full
-  tracked source snapshot lives in `vendor/academic-research-skills-codex` but
-  stays outside default context; `vendor/ars-selection.toml` records the
-  retained single-capability routes.
-- A no-data pilot migration from a local legacy economics project copied 68
-  eligible files (658,932 bytes), excluded generated drafts and raw data, and
-  verified source hashes after copying. Pilot workspaces remain ignored.
-- A synthetic fixed-seed regression has been run with local Stata MP through
-  `run-pipeline`. It produced a formal result ledger and fresh logs while the
-  raw-data snapshot remained unchanged.
-- The resulting DOCX, LaTeX, and one-page PDF table were generated from the
-  ledger. The PDF was visually inspected for three-line borders, alignment,
-  notes, clipping, overlap, and pagination.
-
-These checks verify the local adapter and artifact chain. They are not evidence
-that the new prompting workflow outperforms the old one. Populate the paired
-outputs described in `evals/README.md` to make that model-performance claim.
-
-The publication threat model, resolved findings, verification commands, and
-residual risks are recorded in `docs/ADVERSARIAL_AUDIT.md`.
-
-## Known limits
-
-- `eval` freezes and validates the 32 paired Sol/Terra old/new cases; it does
-  not call external models or assign human quality scores.
-- Migration classifies legacy do-files heuristically and keeps their source
-  paths under `legacy/`. Review and promote only approved files into the formal
-  numbered chain.
-- The table renderer covers deterministic coefficient/uncertainty rows and
-  common statistics. Multi-panel, grouped-header, and decimal-tab-stop layouts
-  require a later profile extension.
-- LibreOffice PDF previews are layout checks, not deterministic ledger
-  artifacts: LibreOffice embeds conversion-time metadata, so repeated previews
-  may have different file hashes even when the rendered table is identical.
-- Raw and external-data snapshots detect changes but cannot roll them back.
-  Treat Stata do-files as trusted code and use filesystem-level read-only copies
-  for irreplaceable data.
-- The release tree is versioned as a Git repository. Upstream revisions remain
-  pinned in `vendor/upstream.lock.toml`; the unlicensed Stata checkout is kept
-  outside the distributed tree.
+Engineering validation establishes that the controls work as specified. It does not
+establish `EconOS > old skill stack`. Populate and blindly score the paired outputs in
+`evals/` before making that model-performance claim.

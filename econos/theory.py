@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .common import Report, load_csv, load_toml, write_json, write_text
+from .common import Report, load_csv, load_toml, sha256_file, write_json, write_text
+from .provenance import MANIFEST_RELATIVE, require_results_manifest
 
 
 DOFILE_REFERENCE = re.compile(r"[\"'](?P<path>[^\"']+\.do)[\"']", re.IGNORECASE)
@@ -143,6 +144,7 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
     reachable_dofiles = _reachable_dofiles(project, master)
 
     try:
+        provenance_manifest = require_results_manifest(project, rows=result_rows)
         formal_results = []
         for row in result_rows:
             if row.get("status") != "formal":
@@ -198,6 +200,11 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
         "mechanism_evidence": mechanism_evidence,
         "prohibited_overinterpretations": boundaries,
         "boundaries": boundaries,
+        "results_manifest": {
+            "path": MANIFEST_RELATIVE.as_posix(),
+            "sha256": sha256_file(project / MANIFEST_RELATIVE),
+            "sealed_at": provenance_manifest.get("sealed_at", ""),
+        },
     }
 
     markdown: list[str] = [
@@ -272,10 +279,59 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
 
     brief_path = output_dir / "opus_theory_brief.md"
     evidence_path = output_dir / "opus_evidence.json"
+    return_contract_path = output_dir / "opus_return_contract.json"
+    return_instructions_path = output_dir / "opus_return_instructions.md"
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         write_text(brief_path, "\n".join(markdown))
         write_json(evidence_path, evidence)
+        evidence_sha256 = sha256_file(evidence_path)
+        write_json(
+            return_contract_path,
+            {
+                "format_version": 1,
+                "model": "",
+                "evidence_sha256": evidence_sha256,
+                "theory": {
+                    "benchmark_model": "",
+                    "assumptions": [
+                        {"assumption_id": "A1", "statement": "", "citation_keys": []}
+                    ],
+                    "mechanism": "",
+                    "equilibrium_results": [
+                        {"equilibrium_id": "E1", "statement": "", "derivation": ""}
+                    ],
+                    "predictions": [
+                        {"prediction_id": "P1", "statement": "", "test_status": "tested"}
+                    ],
+                    "empirical_mapping": [
+                        {
+                            "prediction_id": "P1",
+                            "relationship": "consistent",
+                            "result_ids": [],
+                            "interpretation": "",
+                        }
+                    ],
+                    "scope_conditions": [],
+                    "unresolved_tensions": [],
+                },
+            },
+        )
+        write_text(
+            return_instructions_path,
+            "\n".join(
+                [
+                    "# Opus return instructions",
+                    "",
+                    "Return two files: a completed JSON object following `opus_return_contract.json` and a Markdown theory-and-hypotheses section.",
+                    "Do not change `evidence_sha256`. Use only result IDs present in `opus_evidence.json`.",
+                    "A tested prediction requires supplied result IDs; an untested prediction uses `test_status=not_tested`, `relationship=not_tested`, and no result IDs.",
+                    "Citations, if used, must use keys already present in the EconOS project bibliography.",
+                    "The import gate validates structure and evidence mapping; it does not certify the economics. Independent approval remains required.",
+                    "",
+                ]
+            ),
+        )
     except (OSError, TypeError, ValueError) as exc:
         report.add("error", "theory_output", str(exc), output_dir)
         return report
@@ -283,6 +339,8 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
         {
             "brief": str(brief_path),
             "evidence": str(evidence_path),
+            "return_contract": str(return_contract_path),
+            "return_instructions": str(return_instructions_path),
             "formal_result_count": len(formal_results),
         }
     )

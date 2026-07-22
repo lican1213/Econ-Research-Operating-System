@@ -1,5 +1,6 @@
 format_version = 1
 status = "inactive"
+mode = "confirmation"
 search_target = ""
 theoretical_support = ""
 fixed_baseline = ""

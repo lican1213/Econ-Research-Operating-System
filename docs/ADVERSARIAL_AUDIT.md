@@ -4,7 +4,7 @@ Audit date: 2026-07-22
 
 ## Scope
 
-This audit covers the publishable Econ Research OS adapter, its project
+This audit covers the publishable Econ Research OS v1.3 adapter, its project
 templates, CLI, tests, evaluation fixtures, and the pinned ARS source snapshot.
 Local workspaces, raw data, generated artifacts, caches, credentials, and the
 unlicensed `codex-stata-for-economists` checkout are excluded from release.
@@ -28,6 +28,11 @@ unlicensed `codex-stata-for-economists` checkout are excluded from release.
 | Theory handoff | A row labelled `formal` could enter the Opus package with missing estimates or invalid provenance. | Every packaged formal row requires finite estimates, confidence bounds, sample size, economic magnitude, in-project do/log files, and a do-file reachable from the master. |
 | PDF preview | A LibreOffice timeout could remove the last valid preview. | Conversion runs in an isolated directory and atomically replaces the preview only after success. |
 | Publication | Local paths, caches, smoke workspaces, and browser/NSS residue could enter Git. | Release ignores these paths and scans the staged tree before publication. |
+| Routing | Instruction-only routing could silently load multiple capabilities or the entire vendored suite. | `econos route` now selects from a code allowlist, materializes one hashed route, records allowed context and vendor exceptions, and supports integrity checks. Every manifest states that hard filesystem/model-context isolation is not provided. |
+| Results | A structurally valid ledger could be manually edited and still pass v1.2 validation. | A successful formal pipeline must freshly rewrite the ledger and source logs before sealing their hashes with reachable do-files, the Stata binary fingerprint, normalized command, result IDs, data fingerprints, and protected-data outcome. Strict downstream consumers reject mismatches. |
+| Theory return | The outbound Opus package had no structured return or approval transition. | The handoff now includes a return contract. Import binds assumptions, derivations, predictions, and mappings to current evidence and result-run hashes; a separate explicit review decision is required for approval. |
+| Research modes | The exploratory directory existed, but its permission boundary was implicit. | `empirical-discovery` permits open diagnostics outside formal claims; `empirical-spec-search` retains a frozen confirmation contract. No topic-generation agent or mandatory state machine was added. |
+| Review | Reviewer attacks had no durable disposition ledger. | Review findings now remain in a sidecar with severity and disposition; unresolved blocking findings prevent formal completion without being automatically inserted into prose. |
 
 ## Verification
 
@@ -43,7 +48,7 @@ python3 -m econos render-tables workspaces/smoke-synthetic
 python3 -m econos package-theory workspaces/smoke-synthetic
 ```
 
-The current suite contains 53 passing tests, including dedicated adversarial
+The current suite contains 72 passing tests, including dedicated adversarial
 cases for every resolved finding above. The fixed-seed Stata MP smoke pipeline
 also completes with zero errors and unchanged protected-data snapshots.
 
@@ -65,6 +70,15 @@ also completes with zero errors and unchanged protected-data snapshots.
   permissions or disposable data copies for irreplaceable inputs.
 - Static do-file parsing cannot resolve every macro-generated path. Every raw
   input location must be declared in `research.toml` for runtime monitoring.
+- Route selection is code-allowlisted and tamper-checked, but an agent with
+  filesystem access can still ignore the route. Hard context isolation requires
+  an external orchestrator.
+- The result-run manifest detects edits after a successful run. It is unsigned:
+  it does not authenticate the analyst, prove that Stata generated each number,
+  or establish that the econometric design is correct.
+- Opus import validates structure, evidence freshness, and mappings. Explicit
+  approval records a review decision but does not authenticate the reviewer or
+  certify the theory.
 - The writing linter enforces explicit patterns and evidence links; it does not
   replace substantive economist or journal review.
 - The A/B harness freezes 32 cases but does not call models or establish that

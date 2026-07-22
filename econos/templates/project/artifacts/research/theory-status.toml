@@ -1,0 +1,10 @@
+format_version = 1
+status = "external_pending"
+model = ""
+evidence_sha256 = ""
+return_sha256 = ""
+manuscript_sha256 = ""
+imported_at = ""
+approved_at = ""
+reviewer = ""
+review_note = ""

@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .common import Report, load_toml
+from .provenance import RESULTS_RELATIVE, configured_master_dofile, seal_results_manifest
 
 
 STATA_CANDIDATES = (
@@ -290,6 +291,7 @@ def run_stata(
     binary: str | None = None,
     timeout: int = 1800,
     allow_external_commands: bool = False,
+    seal_results: bool = False,
 ) -> Report:
     project = project.resolve()
     dofile = dofile if dofile.is_absolute() else project / dofile
@@ -336,6 +338,8 @@ def run_stata(
         external_before = _external_snapshots(external_roots)
         logs_before = _path_snapshot(project / "logs")
         outputs_before = _path_snapshot(project / "output")
+        results_path = project / RESULTS_RELATIVE
+        results_before = _file_state(results_path) if results_path.is_file() else None
         root_transcript = project / f"{dofile.stem}.log"
         transcript_before = _file_state(root_transcript) if root_transcript.is_file() else None
     except OSError as exc:
@@ -366,6 +370,7 @@ def run_stata(
         external_after = _external_snapshots(external_roots)
         logs_after = _path_snapshot(project / "logs")
         outputs_after = _path_snapshot(project / "output")
+        results_after = _file_state(results_path) if results_path.is_file() else None
         transcript_after = _file_state(root_transcript) if root_transcript.is_file() else None
     except OSError as exc:
         report.add(
@@ -377,6 +382,7 @@ def run_stata(
         external_after = {}
         logs_after = logs_before
         outputs_after = outputs_before
+        results_after = results_before
         transcript_after = transcript_before
 
     raw_changes = _snapshot_changes(raw_before, raw_after)
@@ -425,6 +431,61 @@ def run_stata(
             "raw_data_unchanged": not raw_changes,
             "external_data_unchanged": not external_changes,
             "external_data_changes": external_changes,
+            "seal_results_requested": seal_results,
+            "result_ledger_rewritten": results_after is not None and results_after != results_before,
         }
     )
+    if seal_results and not report.errors:
+        try:
+            manifest_path = seal_results_manifest(
+                project,
+                entry_dofile=dofile,
+                audited_dofiles=audited_stages,
+                fresh_logs=sorted(set(fresh_logs)),
+                stata_binary=Path(stata).resolve(),
+                command_arguments=["-b", "do", str(dofile.relative_to(project))],
+                allow_external_commands=allow_external_commands,
+                ledger_rewritten_during_run=(
+                    results_after is not None and results_after != results_before
+                ),
+                raw_data_unchanged=not raw_changes,
+                external_data_unchanged=not external_changes,
+            )
+            report.metadata["results_manifest"] = str(manifest_path)
+        except (OSError, UnicodeError, ValueError) as exc:
+            report.add(
+                "error",
+                "results_manifest_seal",
+                str(exc),
+                project / RESULTS_RELATIVE,
+            )
     return report
+
+
+def run_pipeline(
+    project: Path,
+    *,
+    binary: str | None = None,
+    timeout: int = 1800,
+    allow_external_commands: bool = False,
+) -> Report:
+    project = project.resolve()
+    try:
+        master = configured_master_dofile(project)
+    except (OSError, ValueError) as exc:
+        report = Report(metadata={"project": str(project)})
+        report.add(
+            "error",
+            "pipeline_master",
+            f"Cannot resolve the configured master do-file: {exc}",
+            project / "research.toml",
+        )
+        return report
+    return run_stata(
+        project,
+        master,
+        binary=binary,
+        timeout=timeout,
+        allow_external_commands=allow_external_commands,
+        seal_results=True,
+    )

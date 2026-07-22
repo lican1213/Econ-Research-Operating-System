@@ -8,6 +8,7 @@ REQUIRED_EMPTY_FILES = (
     "artifacts/writing/claims.jsonl",
     "artifacts/writing/citations.jsonl",
     "artifacts/writing/references.bib",
+    "artifacts/writing/review-findings.jsonl",
 )
 
 REQUIRED_DIRECTORIES = (
@@ -16,6 +17,8 @@ REQUIRED_DIRECTORIES = (
     "output/exploratory",
     "output/tables",
     "handoff",
+    "artifacts/system/route-history",
+    "artifacts/theory",
     "legacy-materials",
     "data/raw",
     "data/derived",
