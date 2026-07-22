@@ -52,23 +52,40 @@ DIRECT_CLAIM_PATTERN = re.compile(
     re.IGNORECASE,
 )
 DIRECT_EFFECT_PATTERN = re.compile(
-    r"(?:显著|提高|降低|促进|抑制|增加|减少|正相关|负相关|正向影响|负向影响|支持(?:了)?(?:研究)?假说|"
-    r"\b(?:increases?|decreases?|promotes?|reduces?)\b|\b(?:positive|negative)\s+effect\b|"
+    r"(?:显著|提高|提升|降低|促进|推动|抑制|增加|减少|增强|强化|减弱|削弱|缓解|加剧|"
+    r"正相关|负相关|正向影响|负向影响|支持(?:了)?(?:研究)?假说|"
+    r"\b(?:increases?|decreases?|promotes?|reduces?|improves?|boosts?|strengthens?|weakens?|mitigates?|exacerbates?)\b|"
+    r"\b(?:positive|negative)\s+effect\b|"
     r"\bsupports?\s+(?:the\s+)?hypothesis\b)",
     re.IGNORECASE,
 )
 NULL_RESULT_PATTERN = re.compile(
-    r"(?:未发现统计支持|未获统计支持|没有统计支持|无统计支持|未发现显著|不显著|"
+    r"(?:未发现.{0,20}统计支持|未获.{0,20}统计支持|没有.{0,20}统计支持|无统计支持|未发现显著|不显著|"
     r"\bno\s+statistical\s+support\b|\bnot\s+statistically\s+significant\b|"
     r"\bstatistically\s+indistinguishable\s+from\s+zero\b)",
     re.IGNORECASE,
 )
-SUGGESTIVE_PATTERN = re.compile(r"(?:结果提示|证据提示|初步证据|\b(?:suggests?|suggestive)\b)", re.IGNORECASE)
+POSITIVE_EFFECT_PATTERN = re.compile(
+    r"(?:提高|提升|促进|推动|增加|增强|强化|扩大|加剧|正相关|正向影响|显著(?:为|地)?正|呈显著正|"
+    r"\b(?:increases?|promotes?|boosts?|strengthens?|exacerbates?)\b|\bpositive\s+(?:association|effect)\b)",
+    re.IGNORECASE,
+)
+NEGATIVE_EFFECT_PATTERN = re.compile(
+    r"(?:降低|抑制|减少|缩小|减弱|削弱|缓解|负相关|负向影响|显著(?:为|地)?负|呈显著负|"
+    r"\b(?:decreases?|reduces?|weakens?|mitigates?|curbs?)\b|\bnegative\s+(?:association|effect)\b)",
+    re.IGNORECASE,
+)
+SUGGESTIVE_PATTERN = re.compile(
+    r"(?:结果提示|证据提示|初步证据|可能(?!性)|或许|似乎|也许|"
+    r"\b(?:suggests?|suggestive|may|might|could)\b)",
+    re.IGNORECASE,
+)
 EMPIRICAL_ASSERTION_PATTERN = re.compile(
-    r"(?:结果表明|结果显示|本文发现|本研究发现|研究发现|经验证据支持|未发现统计支持|"
-    r"未获统计支持|没有统计支持|无统计支持|未发现显著|不显著|"
+    r"(?:结果表明|结果显示|本文发现|本研究发现|研究发现|经验证据(?:支持|表明|显示|揭示)|"
+    r"未发现.{0,20}统计支持|未获.{0,20}统计支持|没有.{0,20}统计支持|无统计支持|未发现显著|不显著|"
     r"(?:系数|影响|效应|关系|相关性|结果).{0,12}显著|"
-    r"显著(?:为|地)?(?:正|负|提高|降低|促进|抑制|增加|减少)|呈显著(?:正|负)|"
+    r"显著(?:为|地)?(?:正|负|提高|提升|降低|促进|推动|抑制|增加|减少|增强|削弱)|呈显著(?:正|负)|"
+    r"揭示(?:了)?.{0,12}机制|"
     r"正相关|负相关|正向影响|负向影响|支持(?:了)?(?:研究)?假说|"
     r"\bwe\s+find\b|\bour\s+results?\b|\bresults?\s+(?:show|indicate|demonstrate)\b|"
     r"\bevidence\s+supports?\b|\bstatistically\s+significant\b|"
@@ -81,9 +98,17 @@ AUTHORIAL_FINDING_PATTERN = re.compile(
     re.IGNORECASE,
 )
 STRONG_CAUSAL_PATTERN = re.compile(
-    r"(?<!未)(?:导致|引致|造成|产生(?:了)?因果效应|具有因果效应|"
-    r"\bcauses?\b|\bleads?\s+to\b|\bresults?\s+in\b|\bcausal\s+effects?\b)",
+    r"(?<!未)(?:导致|引致|造成|(?:显著)?(?:促进|推动|抑制|提高|提升|降低|改善|增强|强化|减弱|削弱|缓解|加剧)(?:了)?|"
+    r"正向影响|负向影响|产生(?:了)?.{0,8}影响|发挥(?:了)?.{0,8}作用|"
+    r"产生(?:了)?因果效应|具有因果效应|\bcauses?\b|\bleads?\s+to\b|"
+    r"\bresults?\s+in\b|\bcausal\s+effects?\b|"
+    r"\b(?:increases?|decreases?|promotes?|reduces?|improves?|boosts?|strengthens?|weakens?|mitigates?|exacerbates?|curbs?)\b|"
+    r"\b(?:positive|negative)\s+effects?\b)",
     re.IGNORECASE,
+)
+FIXED_STRUCTURE_PREFIX = re.compile(
+    r"^(?:第[一二三](?:产业|季度|阶段|时期|年度|年|月|日|天|次|届|版|章|节)|"
+    r"最后(?:期限|通牒|阶段|时期|一天|一公里))"
 )
 
 
@@ -130,9 +155,7 @@ def _sections_from_lines(lines: list[str]) -> list[Section]:
         if match:
             headings.append((index, len(match.group(1)), match.group(2).strip()))
 
-    subsection_levels = {level for _, level, _ in headings if level in {2, 3}}
-    eligible = subsection_levels or {1}
-    boundaries = [item for item in headings if item[1] in eligible]
+    boundaries = [item for item in headings if item[1] in {1, 2, 3}]
     if not boundaries:
         return [Section("Document", "\n".join(lines), 1)]
 
@@ -230,14 +253,12 @@ def _extract_docx(path: Path) -> list[Section]:
         text = "".join(node.text or "" for node in child.findall(f".//{W}t"))
         paragraphs.append((text, heading_levels.get(style_id)))
 
-    levels = {level for _, level in paragraphs if level in {2, 3}}
-    eligible = levels or {1}
     sections: list[Section] = []
     current_title = "Document"
     current_lines: list[str] = []
     start_line = 1
     for index, (text, level) in enumerate(paragraphs, 1):
-        if level in eligible:
+        if level in {1, 2, 3}:
             if current_lines or current_title != "Document":
                 sections.append(Section(current_title, "\n".join(current_lines), start_line))
             current_title = text or f"Subsection {index}"
@@ -264,7 +285,10 @@ def _style_for(project: Path | None) -> dict[str, Any]:
     if project is not None:
         path = project / "writing-style.toml"
         if path.exists():
-            configured = load_toml(path).get("style", {})
+            document = load_toml(path)
+            if document.get("format_version") != 1:
+                raise ValueError("writing-style.toml must use format_version=1")
+            configured = document.get("style", {})
             if not isinstance(configured, dict):
                 raise ValueError("writing-style.toml [style] must be a TOML table")
             style.update(configured)
@@ -274,10 +298,17 @@ def _style_for(project: Path | None) -> dict[str, Any]:
 def _marker_matches(text: str, markers: list[str]) -> list[tuple[str, int]]:
     alternatives = "|".join(re.escape(marker) for marker in sorted(markers, key=len, reverse=True))
     pattern = re.compile(
-        rf"(?:^|[。！？!?；;\n])\s*(?P<marker>{alternatives})\s*(?=[，,、:：])",
+        rf"(?:^|[。！？!?；;\n])\s*(?P<marker>{alternatives})",
         re.MULTILINE,
     )
-    return [(match.group("marker"), match.start("marker")) for match in pattern.finditer(text)]
+    matches: list[tuple[str, int]] = []
+    for match in pattern.finditer(text):
+        marker = match.group("marker")
+        remainder = text[match.start("marker") :].lstrip()
+        if FIXED_STRUCTURE_PREFIX.match(remainder):
+            continue
+        matches.append((marker, match.start("marker")))
+    return matches
 
 
 def _sentences(text: str) -> list[tuple[str, int]]:
@@ -299,7 +330,7 @@ def _line_for(section: Section, offset: int) -> int:
 
 
 def _normalize_claim_text(text: str) -> str:
-    return re.sub(r"[\s。！？!?；;]+", "", text)
+    return re.sub(r"[\s，,。！？!?；;：:、‘’“”\"'（）()\[\]{}]+", "", text)
 
 
 def _claim_matches_sentence(claim_text: str, sentence: str) -> bool:
@@ -330,7 +361,14 @@ def _audit_claim_language(
     except (OSError, ValueError) as exc:
         report.add("error", "identification_audit_unavailable", str(exc), identification_path)
         return
-    causal_allowed = bool(identification.get("causal_language_allowed"))
+    causal_allowed = identification.get("causal_language_allowed") is True
+    final_project = False
+    try:
+        research = load_toml(project / "research.toml")
+        project_block = research.get("project", {})
+        final_project = isinstance(project_block, dict) and project_block.get("status") == "formal"
+    except (OSError, ValueError):
+        pass
     try:
         results = load_csv(project / "artifacts/empirical/results.csv")
     except (OSError, UnicodeError, ValueError) as exc:
@@ -343,9 +381,27 @@ def _audit_claim_language(
 
     if not claims:
         report.add("warning", "claim_map_empty", "Claim-evidence audit skipped because claims.jsonl is empty.", claims_path)
+    manuscript_sentences = [
+        sentence
+        for section in sections
+        for sentence, _offset in _sentences(section.text)
+    ]
     for claim in claims:
         text = str(claim.get("text", "")).strip()
-        if not text or text not in full_text:
+        if not text:
+            continue
+        appears = text in full_text or any(
+            _claim_matches_sentence(text, sentence) for sentence in manuscript_sentences
+        )
+        if not appears:
+            if claim.get("status") in {"supported", "suggestive"}:
+                report.add(
+                    "error" if final_project else "warning",
+                    "claim_missing_from_manuscript",
+                    f"Claim map entry does not appear in the manuscript: {text}",
+                    claims_path,
+                    claim.get("__line__"),
+                )
             continue
         if claim.get("status") == "unsupported":
             report.add("error", "unsupported_claim_in_text", f"Unsupported claim appears in manuscript: {text}", path)
@@ -378,6 +434,43 @@ def _audit_claim_language(
                     _line_for(section, offset),
                 )
                 continue
+
+            if causal_assertion:
+                causal_claims = [
+                    claim
+                    for claim in matching_claims
+                    if claim.get("strength") == "causal"
+                    and claim.get("status") in {"supported", "suggestive"}
+                ]
+                if not causal_claims:
+                    report.add(
+                        "error",
+                        "causal_claim_mapping",
+                        f"Causal wording is mapped only to non-causal or unsupported claims: {sentence[:120]}",
+                        path,
+                        _line_for(section, offset),
+                    )
+                else:
+                    causal_formal_rows: list[dict[str, str]] = []
+                    for causal_claim in causal_claims:
+                        result_ids = causal_claim.get("result_ids", [])
+                        if not isinstance(result_ids, list):
+                            continue
+                        causal_formal_rows.extend(
+                            result_by_id[result_id]
+                            for result_id in result_ids
+                            if isinstance(result_id, str)
+                            and result_id in result_by_id
+                            and result_by_id[result_id].get("status") == "formal"
+                        )
+                    if not causal_formal_rows:
+                        report.add(
+                            "error",
+                            "causal_result_evidence",
+                            f"Causal wording lacks a linked formal result: {sentence[:120]}",
+                            path,
+                            _line_for(section, offset),
+                        )
 
             for claim in matching_claims:
                 claim_text = str(claim.get("text", "")).strip() or sentence
@@ -422,26 +515,43 @@ def _audit_claim_language(
                     if result_id in result_by_id
                 ]
                 formal_rows = [row for row in linked_rows if row.get("status") == "formal"]
-                if status == "supported" and linked_rows and not formal_rows:
+                if status in {"supported", "suggestive"} and any(
+                    row.get("status") != "formal" for row in linked_rows
+                ):
                     report.add(
                         "error",
                         "nonformal_claim_in_text",
-                        f"Direct claim lacks a linked formal result: {claim_text}",
+                        f"Empirical manuscript claim links a non-formal result: {claim_text}",
                         path,
                         _line_for(section, offset),
                     )
+                p_values: list[float] = []
+                coefficients: list[float] = []
+                for row in formal_rows:
+                    try:
+                        p_values.append(float(row.get("p_value", "")))
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        coefficients.append(float(row.get("coefficient", "")))
+                    except (TypeError, ValueError):
+                        pass
+                null_wording = NULL_RESULT_PATTERN.search(sentence)
+                if status in {"supported", "suggestive"} and formal_rows and null_wording:
+                    if p_values and any(value <= 0.10 for value in p_values):
+                        report.add(
+                            "error",
+                            "null_result_mismatch",
+                            f"Null-result wording conflicts with a linked statistically supported result: {claim_text}",
+                            path,
+                            _line_for(section, offset),
+                        )
                 if (
                     status == "supported"
                     and formal_rows
                     and DIRECT_EFFECT_PATTERN.search(sentence)
-                    and not NULL_RESULT_PATTERN.search(sentence)
+                    and not null_wording
                 ):
-                    p_values: list[float] = []
-                    for row in formal_rows:
-                        try:
-                            p_values.append(float(row.get("p_value", "")))
-                        except (TypeError, ValueError):
-                            continue
                     if p_values and all(value > 0.10 for value in p_values):
                         report.add(
                             "error",
@@ -450,15 +560,48 @@ def _audit_claim_language(
                             path,
                             _line_for(section, offset),
                         )
-                if status == "suggestive" and DIRECT_CLAIM_PATTERN.search(sentence):
-                    if not SUGGESTIVE_PATTERN.search(sentence):
+                positive_wording = POSITIVE_EFFECT_PATTERN.search(sentence)
+                negative_wording = NEGATIVE_EFFECT_PATTERN.search(sentence)
+                if formal_rows and coefficients and bool(positive_wording) != bool(negative_wording):
+                    wrong_direction = (
+                        positive_wording is not None and all(value <= 0 for value in coefficients)
+                    ) or (
+                        negative_wording is not None and all(value >= 0 for value in coefficients)
+                    )
+                    if wrong_direction:
                         report.add(
                             "error",
-                            "suggestive_overstatement",
-                            f"Suggestive evidence is written as a direct finding: {claim_text}",
+                            "result_direction_mismatch",
+                            f"Claim direction conflicts with every linked formal coefficient: {claim_text}",
                             path,
                             _line_for(section, offset),
                         )
+                if status == "suggestive":
+                    qualifier_count = sum(1 for _match in SUGGESTIVE_PATTERN.finditer(sentence))
+                    if qualifier_count == 0:
+                        report.add(
+                            "error",
+                            "suggestive_overstatement",
+                            f"Suggestive evidence lacks a single calibrated qualifier: {claim_text}",
+                            path,
+                            _line_for(section, offset),
+                        )
+                    elif qualifier_count > 1:
+                        report.add(
+                            "error",
+                            "suggestive_stacked_qualifiers",
+                            f"Suggestive evidence uses more than one qualifier: {claim_text}",
+                            path,
+                            _line_for(section, offset),
+                        )
+                if status == "supported" and formal_rows and SUGGESTIVE_PATTERN.search(sentence):
+                    report.add(
+                        "error",
+                        "supported_claim_hedged",
+                        f"Supported empirical evidence should be stated directly without a suggestive qualifier: {claim_text}",
+                        path,
+                        _line_for(section, offset),
+                    )
                 if status == "supported" and AUTHORIAL_FINDING_PATTERN.search(sentence):
                     if not formal_rows:
                         report.add(
@@ -518,13 +661,40 @@ def lint_writing(path: Path, project: Path | None = None) -> Report:
         connector_values = style.get("logic_connectors", [])
         if not all(isinstance(values, list) for values in (marker_values, hedge_values, connector_values)):
             raise ValueError("structure_markers, hedges, and logic_connectors must be arrays")
-        markers = [str(item) for item in marker_values]
-        max_markers = int(style.get("max_structure_markers_per_subsection", 3))
-        hedges = [str(item) for item in hedge_values]
-        connectors = [str(item) for item in connector_values]
-        connector_threshold = int(style.get("repeated_connector_warning_threshold", 4))
-        if max_markers < 0 or connector_threshold < 1:
+        if any(not isinstance(item, str) or not item.strip() for values in (marker_values, hedge_values, connector_values) for item in values):
+            raise ValueError("writing-style word lists must contain non-empty strings")
+        markers = [str(item).strip() for item in marker_values]
+        hedges = [str(item).strip() for item in hedge_values]
+        connectors = [str(item).strip() for item in connector_values]
+        if any(len(values) != len(set(values)) for values in (markers, hedges, connectors)):
+            raise ValueError("writing-style word lists must not contain duplicates")
+        for field, configured, required in (
+            ("structure_markers", markers, DEFAULT_STYLE["structure_markers"]),
+            ("hedges", hedges, DEFAULT_STYLE["hedges"]),
+            ("logic_connectors", connectors, DEFAULT_STYLE["logic_connectors"]),
+        ):
+            missing = sorted(set(required) - set(configured))
+            if missing:
+                raise ValueError(f"{field} cannot remove required entries: {', '.join(missing)}")
+        raw_max_markers = style.get("max_structure_markers_per_subsection", 3)
+        raw_connector_threshold = style.get("repeated_connector_warning_threshold", 4)
+        if (
+            not isinstance(raw_max_markers, int)
+            or isinstance(raw_max_markers, bool)
+            or not isinstance(raw_connector_threshold, int)
+            or isinstance(raw_connector_threshold, bool)
+        ):
+            raise ValueError("writing-style numeric limits must be integers")
+        max_markers = raw_max_markers
+        connector_threshold = raw_connector_threshold
+        if max_markers != 3 or connector_threshold < 1:
             raise ValueError("writing-style numeric limits are outside their valid ranges")
+        if style.get("stance") != "confident_calibrated":
+            raise ValueError("writing stance cannot weaken confident_calibrated")
+        if style.get("stacked_hedges") != "block":
+            raise ValueError("stacked_hedges must remain blocked")
+        if style.get("limitations") != "concentrated":
+            raise ValueError("limitations must remain concentrated")
     except (TypeError, ValueError) as exc:
         report.add("error", "writing_style", str(exc), project / "writing-style.toml" if project else path)
         return report

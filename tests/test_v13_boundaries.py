@@ -112,6 +112,21 @@ def _valid_theory_return(project: Path) -> tuple[Path, Path]:
 
 
 class RouteBoundaryTests(unittest.TestCase):
+    def test_writing_routes_include_their_evidence_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = initialized_project(Path(directory))
+
+            report = activate_route(project, "writing-section-draft")
+
+            self.assertTrue(report.ok, report.to_dict())
+            manifest = json.loads(
+                (project / "artifacts/system/active-route.json").read_text(encoding="utf-8")
+            )
+            allowed = set(manifest["allowed_context"])
+            self.assertIn("artifacts/empirical/results.manifest.json", allowed)
+            self.assertIn("artifacts/writing/citations.jsonl", allowed)
+            self.assertIn("artifacts/research/theory-status.toml", allowed)
+
     def test_route_materializes_exactly_one_allowlisted_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = initialized_project(Path(directory))

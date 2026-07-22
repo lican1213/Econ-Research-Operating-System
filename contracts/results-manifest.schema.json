@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "EconOS tamper-evident formal result run manifest",
   "type": "object",
-  "required": ["format_version", "kind", "sealed_at", "run", "ledger", "trust_boundary"],
+  "required": ["format_version", "kind", "sealed_at", "run", "ledger", "contracts", "trust_boundary"],
   "properties": {
     "format_version": {"const": 1},
     "kind": {"const": "econos.stata.formal-results"},
@@ -12,12 +12,28 @@
       "required": [
         "status", "entry_dofile", "dofiles", "logs", "command",
         "command_sha256", "allow_external_commands", "ledger_rewritten_during_run",
-        "raw_data_unchanged", "external_data_unchanged"
+        "raw_data_unchanged", "external_data_unchanged", "formal_code_unchanged",
+        "research_contracts_unchanged"
       ]
     },
     "ledger": {
       "type": "object",
       "required": ["path", "sha256", "size", "formal_result_ids", "data_fingerprints"]
+    },
+    "contracts": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "sha256", "definition"],
+        "properties": {
+          "name": {"enum": ["research_frame", "data_readiness", "identification"]},
+          "path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "definition": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
     },
     "trust_boundary": {"type": "string"}
   }

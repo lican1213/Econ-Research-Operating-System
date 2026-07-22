@@ -3,28 +3,35 @@
   "title": "Opus theory handoff evidence",
   "type": "object",
   "required": [
-    "format_version", "generated_at", "research", "identification", "results",
+    "format_version", "generated_at", "research", "project", "data_readiness", "identification", "results",
     "null_or_imprecise_results", "facts_requiring_explanation",
-    "prohibited_overinterpretations", "boundaries", "results_manifest"
+    "robustness_tests", "mechanism_evidence", "prohibited_overinterpretations",
+    "boundaries", "results_manifest"
   ],
   "properties": {
     "format_version": {"const": 1},
-    "generated_at": {"type": "string"},
+    "generated_at": {"type": "string", "format": "date-time"},
     "research": {"type": "object"},
+    "project": {"type": "object"},
     "identification": {"type": "object"},
-    "results": {"type": "array"},
+    "results": {"type": "array", "items": {"type": "object"}},
+    "data_readiness": {"type": "object"},
     "null_or_imprecise_results": {"type": "array"},
     "facts_requiring_explanation": {"type": "array"},
     "prohibited_overinterpretations": {"type": "array", "items": {"type": "string"}},
     "boundaries": {"type": "array", "items": {"type": "string"}},
+    "robustness_tests": {"type": "array", "items": {"type": "object"}},
+    "mechanism_evidence": {"type": "array", "items": {"type": "object"}},
     "results_manifest": {
       "type": "object",
       "required": ["path", "sha256", "sealed_at"],
       "properties": {
         "path": {"const": "artifacts/empirical/results.manifest.json"},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-        "sealed_at": {"type": "string"}
-      }
+        "sealed_at": {"type": "string", "format": "date-time"}
+      },
+      "additionalProperties": false
     }
-  }
+  },
+  "additionalProperties": false
 }

@@ -3,7 +3,7 @@
   "title": "Econ Research OS result record",
   "type": "object",
   "required": [
-    "result_id", "table_id", "column_id", "outcome", "treatment",
+    "result_id", "table_id", "column_id", "term", "outcome", "treatment",
     "estimator", "sample", "fixed_effects", "vcov", "coefficient",
     "std_error", "p_value", "ci_low", "ci_high", "n",
     "economic_magnitude", "economic_unit", "table_note", "source_do", "source_log",
@@ -35,5 +35,16 @@
     "data_fingerprint": {"type": "string"},
     "status": {"enum": ["exploratory", "candidate", "formal", "rejected"]}
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {"status": {"const": "formal"}}
+      },
+      "then": {
+        "required": ["controls"],
+        "properties": {"n": {"type": "integer", "minimum": 1}}
+      }
+    }
+  ]
 }

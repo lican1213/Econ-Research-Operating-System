@@ -79,6 +79,9 @@ econos route workspaces/my-paper empirical-spec-search
 ## 正式 Stata 结果
 
 正式代码只能从 `dofiles/00_master.do` 到编号阶段运行。探索代码不得被 master 调用。
+master 引用的每个 stage 必须在运行前已经存在并通过静态审计；不要在 Stata
+运行中生成、替换或改写正式 do-file。初始化模板已经为四个编号阶段提供可替换的
+占位 do-file。
 
 ```bash
 econos run-pipeline workspaces/my-paper
@@ -91,7 +94,10 @@ artifacts/empirical/results.csv
 artifacts/empirical/results.manifest.json
 ```
 
-manifest 绑定本次运行的结果台账、master、被调用 do-file、fresh log、Stata 命令和数据未改写状态。修改其中任一正式数字、do-file 或 source log 后，严格验证、写作、表格和 Opus 打包都会失败。
+manifest 绑定本次运行的研究问题、数据准备契约、识别卡、结果台账、master、
+被调用 do-file、fresh log、Stata 命令和数据未改写状态。运行中若正式代码或上述
+研究契约发生变化，系统拒绝封印；运行后修改任一正式数字、契约、do-file 或
+source log，严格验证、写作、表格和 Opus 打包都会失败。
 
 这属于运行后防篡改，不是统计真实性证明。模型仍可能编写错误的 do-file，最终识别设计和经济学解释必须由研究者复核。
 
@@ -102,7 +108,7 @@ econos validate workspaces/my-paper --strict
 econos render-tables workspaces/my-paper
 ```
 
-DOCX、LaTeX 和产物 manifest 从 sealed `results.csv` 确定性生成。星号、样本量、固定效应和表注不得手填。PDF 只用于版面预览。
+DOCX、LaTeX 和产物 manifest 从 sealed `results.csv` 确定性生成。星号、样本量、固定效应和表注不得手填。PDF 只用于版面预览。输出目录必须位于项目的 `output/` 下。
 
 ## 交给 Opus 4.6
 
@@ -118,6 +124,8 @@ handoff/opus_evidence.json
 handoff/opus_return_contract.json
 handoff/opus_return_instructions.md
 ```
+
+交接包只能生成在项目的 `handoff/` 目录或其子目录内。
 
 要求 Opus 返回：
 

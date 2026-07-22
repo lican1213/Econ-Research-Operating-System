@@ -53,6 +53,20 @@ class WritingLintTests(unittest.TestCase):
             report = lint_writing(manuscript)
             self.assertTrue(report.ok, report.to_dict())
 
+    def test_first_level_heading_ends_previous_subsection(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manuscript = self._write(
+                root,
+                "# Empirical results\n## Baseline\n首先，甲。\n其次，乙。\n再次，丙。\n"
+                "# Conclusion\n最后，丁。\n",
+            )
+
+            report = lint_writing(manuscript)
+
+            self.assertTrue(report.ok, report.to_dict())
+            self.assertEqual(report.metadata["subsection_count"], 3)
+
     def test_stacked_hedges_fail(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

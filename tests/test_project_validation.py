@@ -212,6 +212,8 @@ class ProjectValidationTests(unittest.TestCase):
                 "citation_key": "smith2020",
                 "status": "verified",
                 "verified_against": "publisher metadata and full text",
+                "locator": "p. 12, Table 3",
+                "checked_at": "2026-07-22T12:00:00+08:00",
             }
             (project / "artifacts/writing/citations.jsonl").write_text(
                 json.dumps(citation) + "\n", encoding="utf-8"

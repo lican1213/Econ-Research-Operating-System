@@ -4,7 +4,7 @@ Audit date: 2026-07-22
 
 ## Scope
 
-This audit covers the publishable Econ Research OS v1.3 adapter, its project
+This audit covers the publishable Econ Research OS v1.3.1 adapter, its project
 templates, CLI, tests, evaluation fixtures, and the pinned ARS source snapshot.
 Local workspaces, raw data, generated artifacts, caches, credentials, and the
 unlicensed `codex-stata-for-economists` checkout are excluded from release.
@@ -33,6 +33,13 @@ unlicensed `codex-stata-for-economists` checkout are excluded from release.
 | Theory return | The outbound Opus package had no structured return or approval transition. | The handoff now includes a return contract. Import binds assumptions, derivations, predictions, and mappings to current evidence and result-run hashes; a separate explicit review decision is required for approval. |
 | Research modes | The exploratory directory existed, but its permission boundary was implicit. | `empirical-discovery` permits open diagnostics outside formal claims; `empirical-spec-search` retains a frozen confirmation contract. No topic-generation agent or mandatory state machine was added. |
 | Review | Reviewer attacks had no durable disposition ledger. | Review findings now remain in a sidecar with severity and disposition; unresolved blocking findings prevent formal completion without being automatically inserted into prose. |
+| Stata | A literal stage absent during preflight could be generated during execution and run without static audit. | Every referenced stage must exist before execution. Initialized projects contain explicit no-op stage files that users replace in place. |
+| Provenance | A formal do-file could rewrite itself or a research contract during execution, after which the wrapper would seal the post-run version. | The complete formal-code tree plus research, data-readiness, and identification contracts are snapshotted before and after execution; any change blocks sealing. |
+| Stata | Abbreviated writers, continued commands, dot-relative raw paths, embedded parent traversal, UNC paths, `#delimit ;`, directory changes, or non-script Python commands could bypass narrow line matching. | The logical-line parser strips comments, joins continuations, rejects unsupported delimiters and dynamic stages, covers `saveold`, `outfile`, `saving()`, and relevant command abbreviations, and blocks unsafe write paths and external runtimes unless explicitly allowed. |
+| Contracts | Coordinated edits to the result ledger and handoff hashes could preserve superficial consistency. | The result manifest seals semantic research contracts; Opus evidence is reconstructed from the current sealed run and compared field by field before packaging, import, and approval. |
+| Specification search | A frozen variable menu did not prevent later changes to controls, fixed effects, variance estimator, or exact combinations. | Confirmation plans enumerate exact candidate rows including controls, fixed effects, and variance estimator; every completed candidate must appear once in the exploration ledger. |
+| Writing | Configuration edits or paraphrases could weaken the three-marker, hedge, causal, direction, precision, or null-result gates. | Required style terms and the exact limit are immutable, paragraph claims are matched after punctuation normalization, and linked formal results constrain stance, direction, precision, null, and causal wording. |
+| Output scope | CLI output-directory arguments could write rendered tables or handoff files outside the paper project. | Table artifacts are restricted to `output/`; Opus artifacts are restricted to `handoff/`; resolved symlink escapes are rejected. |
 
 ## Verification
 
@@ -40,17 +47,29 @@ The release gate runs:
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 -m pytest -q
 python3 -m compileall -q econos tests
-python3 -m econos validate workspaces/smoke-synthetic --strict
+python3 -m mypy econos tests
+git diff --check
 python3 -m econos run-pipeline workspaces/smoke-synthetic \
   --stata-bin /Applications/Stata/StataMP.app/Contents/MacOS/stata-mp --timeout 120
+python3 -m econos validate workspaces/smoke-synthetic --strict
+python3 -m econos route-check workspaces/smoke-synthetic
+python3 -m econos lint-writing workspaces/smoke-synthetic/manuscript/draft.md \
+  --project workspaces/smoke-synthetic
 python3 -m econos render-tables workspaces/smoke-synthetic
 python3 -m econos package-theory workspaces/smoke-synthetic
+python3 -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 ```
 
-The current suite contains 72 passing tests, including dedicated adversarial
+The current suite contains 150 passing tests, including dedicated adversarial
 cases for every resolved finding above. The fixed-seed Stata MP smoke pipeline
-also completes with zero errors and unchanged protected-data snapshots.
+also executes all four pre-audited stages, completes with zero errors, preserves
+protected data, formal code, and research contracts, and seals the fresh ledger.
+Its no-data workspace is a local release fixture excluded from Git; reproducing
+that runtime check requires a licensed Stata installation and an equivalent
+fixed-seed project. The wheel was separately installed into an empty virtual
+environment, where its CLI, route registry, and four stage templates were checked.
 
 ## Upstream Integrity
 
@@ -68,7 +87,9 @@ also completes with zero errors and unchanged protected-data snapshots.
   boundaries and detects changes to declared protected roots, but it is not an
   operating-system sandbox and cannot reverse a write. Use read-only filesystem
   permissions or disposable data copies for irreplaceable inputs.
-- Static do-file parsing cannot resolve every macro-generated path. Every raw
+- Dynamic or missing stage references are rejected, but Stata remains a rich
+  executable language. Data paths, installed ado-package side effects, and any
+  explicitly allowed external runtime still require human review. Every raw
   input location must be declared in `research.toml` for runtime monitoring.
 - Route selection is code-allowlisted and tamper-checked, but an agent with
   filesystem access can still ignore the route. Hard context isolation requires

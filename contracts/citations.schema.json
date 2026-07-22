@@ -2,14 +2,24 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Econ Research OS citation verification record",
   "type": "object",
-  "required": ["citation_key", "status", "verified_against"],
+  "required": ["citation_key", "status"],
   "properties": {
     "citation_key": {"type": "string", "minLength": 1},
     "status": {"enum": ["verified", "partial", "contradicted", "unverified"]},
-    "verified_against": {"type": "string"},
-    "locator": {"type": "string"},
-    "checked_at": {"type": "string"},
+    "verified_against": {"type": "string", "minLength": 1},
+    "locator": {"type": "string", "minLength": 1},
+    "checked_at": {"type": "string", "format": "date-time"},
     "notes": {"type": "string"}
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {"enum": ["verified", "partial", "contradicted"]}
+        }
+      },
+      "then": {"required": ["verified_against", "locator", "checked_at"]}
+    }
+  ]
 }

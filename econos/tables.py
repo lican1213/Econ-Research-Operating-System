@@ -332,6 +332,21 @@ def render_tables(
     profile_path = (profile_path or project / "tables/table-profile.toml").resolve()
     output_dir = (output_dir or project / "output/tables").resolve()
     report = Report(metadata={"project": str(project), "profile": str(profile_path)})
+    profile_root = (project / "tables").resolve()
+    output_root = (project / "output").resolve()
+    if (
+        not profile_root.is_relative_to(project)
+        or not profile_path.is_relative_to(profile_root)
+        or not output_root.is_relative_to(project)
+        or not output_dir.is_relative_to(output_root)
+    ):
+        report.add(
+            "error",
+            "table_render_scope",
+            "Table profiles must stay under tables/ and rendered files must stay under output/.",
+            output_dir,
+        )
+        return report
     try:
         profile, rows, used_results = build_table(project, profile_path)
         table = profile["table"]

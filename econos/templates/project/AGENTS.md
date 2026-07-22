@@ -10,7 +10,9 @@ specification search only after an explicit user request and a frozen
 `spec-search-plan.toml`.
 
 The numbered do-file stages are formal; `explorations/` is exploratory. Every
-reported number must map to `artifacts/empirical/results.csv`, an intact
+stage referenced by the master must exist before execution. Do not generate or
+rewrite formal do-files or research contracts during a run. Every reported
+number must map to `artifacts/empirical/results.csv`, an intact
 `results.manifest.json`, and source files.
 Every cited claim must map to `references.bib` and a citation-verification
 record before formal completion.
@@ -24,3 +26,5 @@ Use exemplar material only through `writing-exemplar-style`, and run
 `writing-reviewer` plus `writing-submission-check` before calling a manuscript
 ready. Record review dispositions in `review-findings.jsonl`; unresolved
 blocking findings prevent formal completion.
+
+Keep rendered tables under `output/` and Opus handoff files under `handoff/`.

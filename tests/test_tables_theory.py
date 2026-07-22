@@ -104,6 +104,19 @@ class TablesAndTheoryTests(unittest.TestCase):
             self.assertIn("table_render", {issue.code for issue in report.errors})
             self.assertFalse((project / "escaped.tex").exists())
 
+    def test_table_output_directory_cannot_escape_project_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = initialized_project(root / "project")
+            complete_research_contract(project)
+            add_formal_result(project)
+
+            report = render_tables(project, output_dir=root / "outside", pdf=False)
+
+            self.assertFalse(report.ok)
+            self.assertIn("table_render_scope", {issue.code for issue in report.errors})
+            self.assertFalse((root / "outside").exists())
+
     def test_malformed_table_profile_returns_report_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = initialized_project(Path(directory))
@@ -142,6 +155,8 @@ class TablesAndTheoryTests(unittest.TestCase):
             self.assertEqual([row["result_id"] for row in evidence["results"]], ["r1"])
             self.assertEqual([row["result_id"] for row in evidence["facts_requiring_explanation"]], ["r1"])
             self.assertIn("null_or_imprecise_results", evidence)
+            self.assertEqual(evidence["robustness_tests"], [])
+            self.assertEqual(evidence["mechanism_evidence"], [])
             self.assertEqual(evidence["prohibited_overinterpretations"], evidence["boundaries"])
             brief = Path(report.metadata["brief"]).read_text(encoding="utf-8")
             self.assertIn("does not prescribe a model or equation", brief)
@@ -202,6 +217,19 @@ class TablesAndTheoryTests(unittest.TestCase):
 
             self.assertFalse(report.ok)
             self.assertIn("theory_result", {issue.code for issue in report.errors})
+
+    def test_theory_output_directory_cannot_escape_project_handoff(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = initialized_project(root / "project")
+            complete_research_contract(project)
+            add_formal_result(project)
+
+            report = package_theory(project, output_dir=root / "outside")
+
+            self.assertFalse(report.ok)
+            self.assertIn("theory_output_scope", {issue.code for issue in report.errors})
+            self.assertFalse((root / "outside").exists())
 
 
 if __name__ == "__main__":

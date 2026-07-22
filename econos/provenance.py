@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable
@@ -17,9 +19,33 @@ from .common import (
 
 RESULTS_RELATIVE = Path("artifacts/empirical/results.csv")
 MANIFEST_RELATIVE = Path("artifacts/empirical/results.manifest.json")
+CONTRACT_RELATIVES = (
+    Path("research.toml"),
+    Path("artifacts/research/data-readiness.toml"),
+    Path("artifacts/research/identification-card.toml"),
+)
 TRUST_BOUNDARY = (
     "This manifest makes post-run edits detectable. It does not authenticate the analyst, "
     "prove that the do-files estimate the intended model, or replace independent replication."
+)
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+FORMAL_REQUIRED_TEXT = (
+    "result_id",
+    "table_id",
+    "column_id",
+    "term",
+    "outcome",
+    "treatment",
+    "estimator",
+    "sample",
+    "controls",
+    "fixed_effects",
+    "vcov",
+    "economic_magnitude",
+    "economic_unit",
+    "source_do",
+    "source_log",
+    "data_fingerprint",
 )
 
 
@@ -60,9 +86,97 @@ def _artifact_entry(project: Path, path: Path) -> dict[str, Any]:
     }
 
 
+def _contract_records(project: Path) -> list[dict[str, Any]]:
+    paths = [project / relative for relative in CONTRACT_RELATIVES]
+    for path in paths:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(project) or not resolved.is_file():
+            raise ValueError(f"research contract is missing or outside the project: {path}")
+    research_config = load_toml(paths[0])
+    data_readiness = load_toml(paths[1])
+    identification = load_toml(paths[2])
+    research = research_config.get("research")
+    data = research_config.get("data")
+    project_paths = research_config.get("paths")
+    migration = research_config.get("migration", {})
+    if (
+        not isinstance(research, dict)
+        or not isinstance(data, dict)
+        or not isinstance(project_paths, dict)
+        or not isinstance(migration, dict)
+        or not isinstance(data_readiness, dict)
+        or not isinstance(identification, dict)
+    ):
+        raise ValueError("research contracts must be TOML tables")
+    definitions = (
+        (
+            "research_frame",
+            CONTRACT_RELATIVES[0],
+            {
+                "research": research,
+                "data": data,
+                "master_dofile": project_paths.get("master_dofile", "dofiles/00_master.do"),
+                "migration_external_data_roots": migration.get("external_data_roots", []),
+            },
+        ),
+        ("data_readiness", CONTRACT_RELATIVES[1], data_readiness),
+        ("identification", CONTRACT_RELATIVES[2], identification),
+    )
+    return [
+        {
+            "name": name,
+            "path": relative.as_posix(),
+            "sha256": sha256_json(definition),
+            "definition": definition,
+        }
+        for name, relative, definition in definitions
+    ]
+
+
 def _formal_rows(project: Path) -> list[dict[str, str]]:
     rows = load_csv(project / RESULTS_RELATIVE)
     return [row for row in rows if row.get("status") == "formal"]
+
+
+def _validate_formal_rows_for_seal(rows: list[dict[str, str]]) -> None:
+    result_ids: set[str] = set()
+    table_cells: set[tuple[str, str, str]] = set()
+    for row in rows:
+        result_id = row.get("result_id", "").strip()
+        for field in FORMAL_REQUIRED_TEXT:
+            if not row.get(field, "").strip():
+                raise ValueError(f"formal result {result_id!r} is missing {field}")
+        if result_id in result_ids:
+            raise ValueError(f"formal result_id is duplicated: {result_id!r}")
+        result_ids.add(result_id)
+        cell = (
+            row.get("table_id", "").strip(),
+            row.get("column_id", "").strip(),
+            row.get("term", "").strip(),
+        )
+        if cell in table_cells:
+            raise ValueError(
+                f"formal table cell is duplicated: table={cell[0]!r}, column={cell[1]!r}, term={cell[2]!r}"
+            )
+        table_cells.add(cell)
+
+        numeric: dict[str, float] = {}
+        for field in ("coefficient", "std_error", "p_value", "ci_low", "ci_high", "n"):
+            try:
+                value = float(row.get(field, ""))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"formal result {result_id!r} has invalid {field}") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"formal result {result_id!r} has non-finite {field}")
+            numeric[field] = value
+        if numeric["std_error"] < 0:
+            raise ValueError(f"formal result {result_id!r} has a negative std_error")
+        if not 0 <= numeric["p_value"] <= 1:
+            raise ValueError(f"formal result {result_id!r} has p_value outside [0, 1]")
+        if numeric["n"] <= 0 or not numeric["n"].is_integer():
+            raise ValueError(f"formal result {result_id!r} must have a positive integer n")
+        if not numeric["ci_low"] <= numeric["coefficient"] <= numeric["ci_high"]:
+            raise ValueError(f"formal result {result_id!r} has a confidence interval excluding its estimate")
 
 
 def seal_results_manifest(
@@ -77,6 +191,8 @@ def seal_results_manifest(
     ledger_rewritten_during_run: bool,
     raw_data_unchanged: bool,
     external_data_unchanged: bool,
+    formal_code_unchanged: bool,
+    research_contracts_unchanged: bool,
 ) -> Path:
     project = project.resolve()
     results_path = project / RESULTS_RELATIVE
@@ -86,10 +202,13 @@ def seal_results_manifest(
         raise ValueError("formal pipeline did not freshly rewrite the result ledger")
     if not raw_data_unchanged or not external_data_unchanged:
         raise ValueError("protected data changed; the result ledger cannot be sealed")
+    if not formal_code_unchanged or not research_contracts_unchanged:
+        raise ValueError("formal code or research contracts changed; the result ledger cannot be sealed")
 
     formal_rows = _formal_rows(project)
     if not formal_rows:
         raise ValueError("formal pipeline produced no rows with status='formal'")
+    _validate_formal_rows_for_seal(formal_rows)
 
     try:
         configured_master = configured_master_dofile(project)
@@ -109,6 +228,7 @@ def seal_results_manifest(
     }
     dofile_entries = [_artifact_entry(project, path) for path in sorted(dofile_paths)]
     log_entries = [_artifact_entry(project, path) for path in sorted(log_paths)]
+    contract_entries = _contract_records(project)
     dofile_relatives = {str(entry["path"]) for entry in dofile_entries}
     log_relatives = {str(entry["path"]) for entry in log_entries}
     formal_roots = tuple(
@@ -166,6 +286,8 @@ def seal_results_manifest(
             "ledger_rewritten_during_run": True,
             "raw_data_unchanged": True,
             "external_data_unchanged": True,
+            "formal_code_unchanged": True,
+            "research_contracts_unchanged": True,
         },
         "ledger": {
             **_artifact_entry(project, results_path),
@@ -174,6 +296,7 @@ def seal_results_manifest(
                 {row.get("data_fingerprint", "") for row in formal_rows}
             ),
         },
+        "contracts": contract_entries,
         "trust_boundary": TRUST_BOUNDARY,
     }
     manifest_path = project / MANIFEST_RELATIVE
@@ -292,19 +415,29 @@ def verify_results_manifest(
     try:
         if not isinstance(sealed_at, str):
             raise ValueError
-        datetime.fromisoformat(sealed_at.replace("Z", "+00:00"))
+        parsed_sealed_at = datetime.fromisoformat(sealed_at.replace("Z", "+00:00"))
+        if parsed_sealed_at.tzinfo is None:
+            raise ValueError
     except ValueError:
         report.add("error", "results_manifest_invalid", "Manifest sealed_at is not an ISO timestamp.", manifest_path)
 
     run = manifest.get("run")
     ledger = manifest.get("ledger")
-    if not isinstance(run, dict) or not isinstance(ledger, dict):
-        report.add("error", "results_manifest_invalid", "Manifest lacks run or ledger objects.", manifest_path)
+    contracts_value = manifest.get("contracts")
+    if not isinstance(run, dict) or not isinstance(ledger, dict) or not isinstance(contracts_value, list):
+        report.add(
+            "error",
+            "results_manifest_invalid",
+            "Manifest lacks run, ledger, or contract records.",
+            manifest_path,
+        )
         return report
     for key in (
         "ledger_rewritten_during_run",
         "raw_data_unchanged",
         "external_data_unchanged",
+        "formal_code_unchanged",
+        "research_contracts_unchanged",
     ):
         if run.get(key) is not True:
             report.add("error", "results_manifest_run", f"Manifest run.{key} must be true.", manifest_path)
@@ -350,6 +483,18 @@ def verify_results_manifest(
         code="results_manifest_log",
         report=report,
     )
+    try:
+        expected_contracts = _contract_records(project)
+    except (OSError, TypeError, ValueError) as exc:
+        report.add("error", "results_manifest_contract", str(exc), manifest_path)
+        expected_contracts = []
+    if contracts_value != expected_contracts:
+        report.add(
+            "error",
+            "results_manifest_contract",
+            "Sealed research contracts differ from the current empirical contract values.",
+            manifest_path,
+        )
     for row in formal_rows:
         if row.get("source_do", "") not in dofiles:
             report.add(
@@ -367,7 +512,28 @@ def verify_results_manifest(
             )
 
     command = run.get("command")
-    if not isinstance(command, dict) or run.get("command_sha256") != sha256_json(command):
+    command_valid = False
+    if isinstance(command, dict):
+        binary = command.get("binary")
+        arguments = command.get("arguments")
+        expected_arguments = ["-b", "do", str(run.get("entry_dofile", ""))]
+        command_valid = (
+            isinstance(binary, dict)
+            and isinstance(binary.get("name"), str)
+            and bool(binary.get("name", "").strip())
+            and Path(str(binary.get("name"))).name == binary.get("name")
+            and isinstance(binary.get("sha256"), str)
+            and SHA256_PATTERN.fullmatch(str(binary.get("sha256"))) is not None
+            and isinstance(binary.get("size"), int)
+            and not isinstance(binary.get("size"), bool)
+            and binary.get("size", -1) >= 0
+            and arguments == expected_arguments
+        )
+    if (
+        not command_valid
+        or not isinstance(command, dict)
+        or run.get("command_sha256") != sha256_json(command)
+    ):
         report.add("error", "results_manifest_command", "Stata command record is malformed or changed.", manifest_path)
 
     entry_path = _safe_artifact_path(
@@ -381,6 +547,13 @@ def verify_results_manifest(
         expected_master = None
     if entry_path is None or expected_master is None or entry_path != expected_master:
         report.add("error", "results_manifest_entry", "Sealed run did not use the configured master do-file.", manifest_path)
+    elif str(run.get("entry_dofile")) not in dofiles:
+        report.add(
+            "error",
+            "results_manifest_entry",
+            "Configured master do-file is absent from the sealed do-file set.",
+            manifest_path,
+        )
 
     if not report.errors:
         report.metadata["tamper_evident"] = True

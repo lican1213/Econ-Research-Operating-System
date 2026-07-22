@@ -11,3 +11,14 @@ candidate_samples = []
 dimension_order = []
 stopping_condition = "exhaust_declared_candidates"
 frozen_before_execution = false
+
+# Before freezing, add one exact table for every planned attempt. Example:
+# [[candidate]]
+# spec_id = "s001"
+# transformation = "level"
+# measure = "x"
+# estimator = "FE"
+# sample = "all"
+# controls = "baseline controls"
+# fixed_effects = "firm and year"
+# vcov = "cluster firm"

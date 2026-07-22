@@ -11,6 +11,7 @@ from .evaluation import build_eval_matrix, write_eval_matrix
 from .migration import migrate_project
 from .project import init_project
 from .router import ROUTES, activate_route, list_routes, verify_active_route
+from .spec_search import freeze_spec_search
 from .stata import run_pipeline, run_stata
 from .tables import render_tables
 from .theory import package_theory
@@ -133,6 +134,12 @@ def _cmd_route_check(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_freeze_spec_search(args: argparse.Namespace) -> int:
+    report = freeze_spec_search(Path(args.project))
+    _print_report(report, args.json)
+    return 0 if report.ok else 1
+
+
 def _cmd_run_stata(args: argparse.Namespace) -> int:
     project = Path(args.project).resolve()
     report = run_stata(
@@ -202,7 +209,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="econos",
         description="Lean empirical-economics and academic-writing project tools.",
     )
-    parser.add_argument("--version", action="version", version="econos 1.3.0")
+    parser.add_argument("--version", action="version", version="econos 1.3.1")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     init = subparsers.add_parser("init", help="Create a no-data paper project.")
@@ -224,17 +231,32 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument("--json", action="store_true")
     lint.set_defaults(handler=_cmd_lint_writing)
 
-    render = subparsers.add_parser("render-tables", help="Render deterministic three-line tables.")
+    render = subparsers.add_parser(
+        "render-tables",
+        help="Render deterministic three-line tables under the project output/ directory.",
+    )
     render.add_argument("project")
-    render.add_argument("--profile", help="Profile path, relative to the project by default.")
-    render.add_argument("--output-dir", help="Output directory, relative to the project by default.")
+    render.add_argument(
+        "--profile",
+        help="Profile path, relative to the project by default.",
+    )
+    render.add_argument(
+        "--output-dir",
+        help="Table output directory; must remain under the project output/ directory.",
+    )
     render.add_argument("--no-pdf", action="store_true", help="Skip LibreOffice PDF preview.")
     render.add_argument("--json", action="store_true")
     render.set_defaults(handler=_cmd_render_tables)
 
-    theory = subparsers.add_parser("package-theory", help="Build the bounded Opus 4.6 handoff.")
+    theory = subparsers.add_parser(
+        "package-theory",
+        help="Build the bounded Opus 4.6 handoff under the project handoff/ directory.",
+    )
     theory.add_argument("project")
-    theory.add_argument("--output-dir", help="Output directory, relative to the project by default.")
+    theory.add_argument(
+        "--output-dir",
+        help="Handoff output directory; must remain under the project handoff/ directory.",
+    )
     theory.add_argument("--json", action="store_true")
     theory.set_defaults(handler=_cmd_package_theory)
 
@@ -273,6 +295,14 @@ def build_parser() -> argparse.ArgumentParser:
     route_check.add_argument("project")
     route_check.add_argument("--json", action="store_true")
     route_check.set_defaults(handler=_cmd_route_check)
+
+    freeze_search = subparsers.add_parser(
+        "freeze-spec-search",
+        help="Freeze a planned confirmation candidate set before execution.",
+    )
+    freeze_search.add_argument("project")
+    freeze_search.add_argument("--json", action="store_true")
+    freeze_search.set_defaults(handler=_cmd_freeze_spec_search)
 
     run_one = subparsers.add_parser("run-stata", help="Run and audit one project do-file.")
     run_one.add_argument("project")

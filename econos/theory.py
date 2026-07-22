@@ -8,10 +8,15 @@ from typing import Any
 
 from .common import Report, load_csv, load_toml, sha256_file, write_json, write_text
 from .provenance import MANIFEST_RELATIVE, require_results_manifest
+from .stata_syntax import referenced_dofiles
 
 
-DOFILE_REFERENCE = re.compile(r"[\"'](?P<path>[^\"']+\.do)[\"']", re.IGNORECASE)
-
+THEORY_BOUNDARIES = (
+    "Do not infer a theory from coefficient significance.",
+    "Do not change empirical definitions or result values.",
+    "Do not claim a mechanism is causal unless the supplied design identifies that mechanism.",
+    "Treat null and imprecise estimates as facts to explain, not results to omit.",
+)
 
 def _numeric_result(row: dict[str, str]) -> dict[str, Any]:
     converted: dict[str, Any] = dict(row)
@@ -19,7 +24,14 @@ def _numeric_result(row: dict[str, str]) -> dict[str, Any]:
         "result_id",
         "table_id",
         "column_id",
+        "term",
         "outcome",
+        "treatment",
+        "estimator",
+        "sample",
+        "controls",
+        "fixed_effects",
+        "vcov",
         "source_do",
         "source_log",
         "data_fingerprint",
@@ -45,7 +57,7 @@ def _numeric_result(row: dict[str, str]) -> dict[str, Any]:
     if not value:
         raise ValueError(f"formal result is missing n: {row.get('result_id', '')}")
     parsed_n = float(value)
-    if not math.isfinite(parsed_n) or parsed_n < 0 or not parsed_n.is_integer():
+    if not math.isfinite(parsed_n) or parsed_n <= 0 or not parsed_n.is_integer():
         raise ValueError(f"formal result contains invalid n: {row.get('result_id', '')}")
     converted["n"] = int(parsed_n)
     if (
@@ -54,6 +66,10 @@ def _numeric_result(row: dict[str, str]) -> dict[str, Any]:
         and converted["ci_low"] > converted["ci_high"]
     ):
         raise ValueError(f"formal result has an inverted confidence interval: {row.get('result_id', '')}")
+    if not converted["ci_low"] <= converted["coefficient"] <= converted["ci_high"]:
+        raise ValueError(
+            f"formal result confidence interval excludes its point estimate: {row.get('result_id', '')}"
+        )
     return converted
 
 
@@ -63,8 +79,8 @@ def _reachable_dofiles(project: Path, master: Path) -> set[Path]:
     while pending:
         current = pending.pop()
         text = current.read_text(encoding="utf-8-sig", errors="replace")
-        for match in DOFILE_REFERENCE.finditer(text):
-            candidate = (project / match.group("path")).resolve()
+        for reference in referenced_dofiles(text):
+            candidate = (project / reference).resolve()
             if not candidate.is_relative_to(project) or not candidate.is_file():
                 continue
             if candidate not in reachable:
@@ -99,13 +115,84 @@ def _markdown_cell(value: Any) -> str:
     return str(value if value is not None else "").replace("|", "\\|").replace("\n", " ")
 
 
+def build_theory_evidence(
+    *,
+    generated_at: str,
+    research: dict[str, Any],
+    project_metadata: dict[str, Any],
+    data_readiness: dict[str, Any],
+    identification: dict[str, Any],
+    formal_results: list[dict[str, Any]],
+    robustness_tests: list[dict[str, Any]],
+    mechanism_evidence: list[dict[str, Any]],
+    results_manifest_sha256: str,
+    results_manifest_sealed_at: str,
+) -> dict[str, Any]:
+    robustness_evidence = [
+        record
+        for record in robustness_tests
+        if isinstance(record.get("result_ids"), list) and record.get("result_ids")
+    ]
+    mechanism_results = [
+        record
+        for record in mechanism_evidence
+        if isinstance(record.get("result_ids"), list) and record.get("result_ids")
+    ]
+    null_or_imprecise_results = [
+        result
+        for result in formal_results
+        if result.get("p_value") is not None and float(result["p_value"]) > 0.10
+    ]
+    fact_patterns = [
+        {
+            "result_id": result.get("result_id"),
+            "fact": result.get("economic_magnitude")
+            or f"coefficient={result.get('coefficient')}, p={result.get('p_value')}",
+        }
+        for result in formal_results
+    ]
+    scope_boundaries = identification.get("scope_boundaries", [])
+    boundaries = [str(value) for value in scope_boundaries]
+    boundaries.extend(THEORY_BOUNDARIES)
+    return {
+        "format_version": 1,
+        "generated_at": generated_at,
+        "research": research,
+        "project": project_metadata,
+        "data_readiness": data_readiness,
+        "identification": identification,
+        "results": formal_results,
+        "null_or_imprecise_results": null_or_imprecise_results,
+        "facts_requiring_explanation": fact_patterns,
+        "robustness_tests": robustness_evidence,
+        "mechanism_evidence": mechanism_results,
+        "prohibited_overinterpretations": boundaries,
+        "boundaries": boundaries,
+        "results_manifest": {
+            "path": MANIFEST_RELATIVE.as_posix(),
+            "sha256": results_manifest_sha256,
+            "sealed_at": results_manifest_sealed_at,
+        },
+    }
+
+
 def package_theory(project: Path, output_dir: Path | None = None) -> Report:
     project = project.resolve()
     output_dir = (output_dir or project / "handoff").resolve()
     report = Report(metadata={"project": str(project), "output_dir": str(output_dir)})
+    handoff_root = (project / "handoff").resolve()
+    if not handoff_root.is_relative_to(project) or not output_dir.is_relative_to(handoff_root):
+        report.add(
+            "error",
+            "theory_output_scope",
+            "Opus handoff files must stay under the project handoff/ directory.",
+            output_dir,
+        )
+        return report
     try:
         research_config = load_toml(project / "research.toml")
         identification = load_toml(project / "artifacts/research/identification-card.toml")
+        data_readiness = load_toml(project / "artifacts/research/data-readiness.toml")
         robustness = load_toml(project / "artifacts/research/robustness-plan.toml")
         mechanisms = load_toml(project / "artifacts/research/mechanism-map.toml")
         result_rows = load_csv(project / "artifacts/empirical/results.csv")
@@ -126,13 +213,145 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
             project / "research.toml",
         )
         return report
-    if not isinstance(robustness_tests, list) or not isinstance(mechanism_evidence, list):
+    if (
+        not isinstance(robustness_tests, list)
+        or any(not isinstance(value, dict) for value in robustness_tests)
+        or not isinstance(mechanism_evidence, list)
+        or any(not isinstance(value, dict) for value in mechanism_evidence)
+    ):
         report.add(
             "error",
             "theory_input",
             "robustness test and mechanism entries must be arrays of tables.",
             project,
         )
+        return report
+    if not isinstance(identification, dict) or not isinstance(data_readiness, dict):
+        report.add(
+            "error",
+            "theory_input",
+            "Identification and data-readiness artifacts must be TOML tables.",
+            project,
+        )
+        return report
+    if identification.get("format_version") != 1 or identification.get("status") != "ready":
+        report.add(
+            "error",
+            "theory_identification",
+            "Identification card must be format_version=1 and status='ready' before theory packaging.",
+            project / "artifacts/research/identification-card.toml",
+        )
+    if data_readiness.get("format_version") != 1 or data_readiness.get("status") != "ready":
+        report.add(
+            "error",
+            "theory_data_readiness",
+            "Data readiness must be format_version=1 and status='ready' before theory packaging.",
+            project / "artifacts/research/data-readiness.toml",
+        )
+    if not isinstance(identification.get("causal_language_allowed"), bool):
+        report.add(
+            "error",
+            "theory_identification",
+            "causal_language_allowed must be a boolean before theory packaging.",
+            project / "artifacts/research/identification-card.toml",
+        )
+        return report
+    for key in (
+        "question",
+        "contribution",
+        "theory_support",
+        "estimand",
+        "treatment",
+        "outcome",
+        "unit",
+        "period",
+    ):
+        if not isinstance(research.get(key), str) or not str(research.get(key)).strip():
+            report.add(
+                "error",
+                "theory_input",
+                f"research.{key} must be complete before theory packaging.",
+                project / "research.toml",
+            )
+    for key in ("design", "estimand", "treatment", "outcome", "comparison", "estimator", "vcov"):
+        if not isinstance(identification.get(key), str) or not str(identification.get(key)).strip():
+            report.add(
+                "error",
+                "theory_identification",
+                f"identification {key} must be complete before theory packaging.",
+                project / "artifacts/research/identification-card.toml",
+            )
+    for key in ("estimand", "treatment", "outcome"):
+        if (
+            isinstance(research.get(key), str)
+            and isinstance(identification.get(key), str)
+            and str(research.get(key)).strip() != str(identification.get(key)).strip()
+        ):
+            report.add(
+                "error",
+                "theory_contract_mismatch",
+                f"research.{key} differs from identification-card {key}.",
+                project / "artifacts/research/identification-card.toml",
+            )
+    sources = data_readiness.get("sources")
+    if (
+        not isinstance(sources, list)
+        or not sources
+        or any(not isinstance(value, str) or not value.strip() for value in sources)
+    ):
+        report.add(
+            "error",
+            "theory_data_readiness",
+            "data-readiness sources must contain at least one non-empty source.",
+            project / "artifacts/research/data-readiness.toml",
+        )
+    for key in (
+        "unit_of_observation",
+        "sample_period",
+        "variable_dictionary",
+        "sample_construction",
+        "missing_value_policy",
+        "outlier_policy",
+        "data_version",
+        "data_fingerprint",
+    ):
+        if not isinstance(data_readiness.get(key), str) or not str(data_readiness.get(key)).strip():
+            report.add(
+                "error",
+                "theory_data_readiness",
+                f"data-readiness {key} must be complete before theory packaging.",
+                project / "artifacts/research/data-readiness.toml",
+            )
+    if data_readiness.get("access_confirmed") is not True:
+        report.add(
+            "error",
+            "theory_data_readiness",
+            "Data access must be confirmed before theory packaging.",
+            project / "artifacts/research/data-readiness.toml",
+        )
+    identification_arrays = {
+        key: identification.get(key, [])
+        for key in ("assumptions", "threats", "diagnostics", "falsification_tests", "scope_boundaries")
+    }
+    if any(
+        not isinstance(values, list)
+        or any(not isinstance(value, str) or not value.strip() for value in values)
+        for values in identification_arrays.values()
+    ):
+        report.add(
+            "error",
+            "theory_identification",
+            "Identification arrays must contain non-empty strings only.",
+            project / "artifacts/research/identification-card.toml",
+        )
+    elif identification.get("causal_language_allowed") is True and not identification_arrays["assumptions"]:
+        report.add(
+            "error",
+            "theory_identification",
+            "Causal identification requires recorded assumptions before theory packaging.",
+            project / "artifacts/research/identification-card.toml",
+        )
+    if report.errors:
         return report
 
     master_value = str(paths.get("master_dofile", "dofiles/00_master.do"))
@@ -151,6 +370,12 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
                 continue
             result = _numeric_result(row)
             _validate_provenance(project, result, reachable_dofiles)
+            if str(result.get("data_fingerprint", "")).strip() != str(
+                data_readiness.get("data_fingerprint", "")
+            ).strip():
+                raise ValueError(
+                    f"formal result data fingerprint differs from data-readiness: {result.get('result_id', '')}"
+                )
             formal_results.append(result)
     except ValueError as exc:
         report.add("error", "theory_result", str(exc), project / "artifacts/empirical/results.csv")
@@ -164,48 +389,109 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
         )
         return report
 
+    formal_result_ids = {str(result.get("result_id", "")) for result in formal_results}
+    for artifact_name, records, required_fields in (
+        (
+            "robustness test",
+            robustness_tests,
+            ("test_id", "threat", "rationale", "method", "expected_diagnostic", "status"),
+        ),
+        (
+            "mechanism",
+            mechanism_evidence,
+            (
+                "mechanism_id",
+                "classification",
+                "theoretical_source",
+                "prediction",
+                "falsification",
+                "measure",
+                "timing",
+                "status",
+            ),
+        ),
+    ):
+        for record in records:
+            linked = record.get("result_ids", [])
+            if not isinstance(linked, list) or any(not isinstance(value, str) for value in linked):
+                report.add(
+                    "error",
+                    "theory_result_mapping",
+                    f"Each {artifact_name} result_ids field must be an array of strings.",
+                    project,
+                )
+                continue
+            if linked:
+                missing_fields = [
+                    field
+                    for field in required_fields
+                    if not isinstance(record.get(field), str) or not str(record.get(field)).strip()
+                ]
+                if missing_fields:
+                    report.add(
+                        "error",
+                        "theory_result_mapping",
+                        f"Linked {artifact_name} record lacks: {', '.join(missing_fields)}.",
+                        project,
+                    )
+                if artifact_name == "mechanism":
+                    classification = record.get("classification")
+                    causal_mediation = record.get("causal_mediation_claim")
+                    if classification not in {
+                        "mechanism",
+                        "channel",
+                        "heterogeneity",
+                        "causal_mediation",
+                    }:
+                        report.add(
+                            "error",
+                            "theory_result_mapping",
+                            f"Linked mechanism has invalid classification: {classification!r}.",
+                            project,
+                        )
+                    if not isinstance(causal_mediation, bool):
+                        report.add(
+                            "error",
+                            "theory_result_mapping",
+                            "Linked mechanism causal_mediation_claim must be a boolean.",
+                            project,
+                        )
+                    elif causal_mediation and (
+                        classification != "causal_mediation"
+                        or identification.get("causal_language_allowed") is not True
+                    ):
+                        report.add(
+                            "error",
+                            "theory_result_mapping",
+                            "Linked causal mediation evidence exceeds the identification boundary.",
+                            project,
+                        )
+            unknown = sorted(set(linked) - formal_result_ids)
+            if unknown:
+                report.add(
+                    "error",
+                    "theory_result_mapping",
+                    f"{artifact_name.title()} links results absent from the formal handoff: {', '.join(unknown)}.",
+                    project,
+                )
+    if report.errors:
+        return report
+
     generated_at = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    null_or_imprecise_results = [
-        result
-        for result in formal_results
-        if result.get("p_value") is not None and float(result["p_value"]) > 0.10
-    ]
-    fact_patterns = [
-        {
-            "result_id": result.get("result_id"),
-            "fact": result.get("economic_magnitude")
-            or f"coefficient={result.get('coefficient')}, p={result.get('p_value')}",
-        }
-        for result in formal_results
-    ]
-    boundaries = [str(value) for value in identification.get("scope_boundaries", [])]
-    boundaries.extend(
-        [
-            "Do not infer a theory from coefficient significance.",
-            "Do not change empirical definitions or result values.",
-            "Do not claim a mechanism is causal unless the supplied design identifies that mechanism.",
-            "Treat null and imprecise estimates as facts to explain, not results to omit.",
-        ]
+    evidence = build_theory_evidence(
+        generated_at=generated_at,
+        research=research,
+        project_metadata=project_metadata,
+        data_readiness=data_readiness,
+        identification=identification,
+        formal_results=formal_results,
+        robustness_tests=robustness_tests,
+        mechanism_evidence=mechanism_evidence,
+        results_manifest_sha256=sha256_file(project / MANIFEST_RELATIVE),
+        results_manifest_sealed_at=str(provenance_manifest.get("sealed_at", "")),
     )
-    evidence = {
-        "format_version": 1,
-        "generated_at": generated_at,
-        "research": research,
-        "project": project_metadata,
-        "identification": identification,
-        "results": formal_results,
-        "null_or_imprecise_results": null_or_imprecise_results,
-        "facts_requiring_explanation": fact_patterns,
-        "robustness_tests": robustness_tests,
-        "mechanism_evidence": mechanism_evidence,
-        "prohibited_overinterpretations": boundaries,
-        "boundaries": boundaries,
-        "results_manifest": {
-            "path": MANIFEST_RELATIVE.as_posix(),
-            "sha256": sha256_file(project / MANIFEST_RELATIVE),
-            "sealed_at": provenance_manifest.get("sealed_at", ""),
-        },
-    }
+    null_or_imprecise_results = evidence["null_or_imprecise_results"]
+    boundaries = evidence["boundaries"]
 
     markdown: list[str] = [
         "# Opus 4.6 theory handoff",
@@ -228,11 +514,11 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
         f"- Design: {identification.get('design', '')}",
         f"- Comparison: {identification.get('comparison', '')}",
         f"- Estimator: {identification.get('estimator', '')}",
-        f"- Causal language allowed: {bool(identification.get('causal_language_allowed'))}",
+        f"- Causal language allowed: {identification.get('causal_language_allowed') is True}",
         "",
         "## Formal empirical facts",
         "",
-        "| Result ID | Outcome | Term | Coefficient | 95% CI | p-value | Economic magnitude | N | Table/column |",
+        "| Result ID | Outcome | Term | Coefficient | Reported CI | p-value | Economic magnitude | N | Table/column |",
         "|---|---|---|---:|---|---:|---|---:|---|",
     ]
     for result in formal_results:
@@ -258,13 +544,16 @@ def package_theory(project: Path, output_dir: Path | None = None) -> Report:
     if null_or_imprecise_results:
         markdown.extend(
             f"- {result.get('result_id')}: coefficient={result.get('coefficient')}, "
-            f"95% CI=[{result.get('ci_low')}, {result.get('ci_high')}], p={result.get('p_value')}."
+            f"reported CI=[{result.get('ci_low')}, {result.get('ci_high')}], p={result.get('p_value')}."
             for result in null_or_imprecise_results
         )
     else:
         markdown.append("- None among the supplied formal results.")
     markdown.extend(["", "## Facts requiring explanation", ""])
-    markdown.extend(f"- {item['result_id']}: {item['fact']}" for item in fact_patterns)
+    markdown.extend(
+        f"- {item['result_id']}: {item['fact']}"
+        for item in evidence["facts_requiring_explanation"]
+    )
     markdown.extend(["", "## Boundaries", ""])
     markdown.extend(f"- {boundary}" for boundary in boundaries)
     markdown.extend(

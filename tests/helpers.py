@@ -17,6 +17,8 @@ def complete_research_contract(project: Path, causal: bool = False) -> None:
     research_path = project / "research.toml"
     text = research_path.read_text(encoding="utf-8")
     replacements = {
+        'title = ""': 'title = "Fixture paper"',
+        'target_venue = ""': 'target_venue = "Fixture journal"',
         'question = ""': 'question = "Does x affect y?"',
         'contribution = ""': 'contribution = "A bounded empirical contribution"',
         'theory_support = ""': 'theory_support = "verified literature"',
@@ -33,6 +35,7 @@ def complete_research_contract(project: Path, causal: bool = False) -> None:
     card_path = project / "artifacts/research/identification-card.toml"
     card = card_path.read_text(encoding="utf-8")
     replacements = {
+        'status = "draft"': 'status = "ready"',
         'design = ""': 'design = "firm fixed effects"',
         'estimand = ""': 'estimand = "ATE"',
         'treatment = ""': 'treatment = "x"',
@@ -46,6 +49,25 @@ def complete_research_contract(project: Path, causal: bool = False) -> None:
     for old, new in replacements.items():
         card = card.replace(old, new)
     card_path.write_text(card, encoding="utf-8")
+
+    readiness_path = project / "artifacts/research/data-readiness.toml"
+    readiness = readiness_path.read_text(encoding="utf-8")
+    replacements = {
+        'status = "draft"': 'status = "ready"',
+        "sources = []": 'sources = ["fixture source"]',
+        "access_confirmed = false": "access_confirmed = true",
+        'unit_of_observation = ""': 'unit_of_observation = "firm-year"',
+        'sample_period = ""': 'sample_period = "2010-2020"',
+        'variable_dictionary = ""': 'variable_dictionary = "fixture dictionary"',
+        'sample_construction = ""': 'sample_construction = "documented fixture sample"',
+        'missing_value_policy = ""': 'missing_value_policy = "documented complete-case rule"',
+        'outlier_policy = ""': 'outlier_policy = "documented winsorization rule"',
+        'data_version = ""': 'data_version = "fixture-v1"',
+        'data_fingerprint = ""': 'data_fingerprint = "sha256:test-data"',
+    }
+    for old, new in replacements.items():
+        readiness = readiness.replace(old, new)
+    readiness_path.write_text(readiness, encoding="utf-8")
 
 
 def add_formal_result(
@@ -110,4 +132,6 @@ def add_formal_result(
             ledger_rewritten_during_run=True,
             raw_data_unchanged=True,
             external_data_unchanged=True,
+            formal_code_unchanged=True,
+            research_contracts_unchanged=True,
         )

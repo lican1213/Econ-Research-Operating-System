@@ -2,6 +2,15 @@
 
 Audit baseline: `63e7c3659c4431ae4de58e6c32d5d00899ff08c9`.
 
+Version 1.3.1 adds a second local adversarial pass after that audit. It rejects
+missing or runtime-generated Stata stages, detects formal code or research
+contracts changed during execution, binds the result run to semantic research
+contracts, reconstructs Opus evidence before accepting a return, freezes exact
+specifications including controls/fixed effects/variance estimators, strengthens
+evidence-calibrated writing checks, and scopes table and handoff output paths to
+the paper project. These controls close provenance and write-boundary gaps; they
+do not change the performance-claim limitation below.
+
 This document records which recommendations were accepted, technically corrected, or rejected because they conflict with the project's stated scope.
 
 ## Minimal routing

@@ -7,6 +7,8 @@ from typing import Any
 
 from .common import (
     Report,
+    load_csv,
+    load_jsonl,
     load_toml,
     parse_bibtex_keys,
     sha256_file,
@@ -14,6 +16,7 @@ from .common import (
     write_text,
 )
 from .provenance import MANIFEST_RELATIVE, require_results_manifest
+from .theory import _numeric_result, build_theory_evidence
 
 
 RETURN_RELATIVE = Path("artifacts/theory/opus-return.json")
@@ -31,8 +34,89 @@ def _now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _timestamp(value: Any) -> datetime | None:
+    if not _nonempty_string(value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def _nonempty_string(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _validate_evidence_binding(
+    project: Path,
+    evidence: dict[str, Any],
+    path: Path,
+    report: Report,
+) -> None:
+    generated_at = evidence.get("generated_at")
+    if _timestamp(generated_at) is None:
+        report.add(
+            "error",
+            "theory_evidence_timestamp",
+            "Opus evidence lacks a timezone-aware generated_at timestamp.",
+            path,
+        )
+        return
+    try:
+        research_config = load_toml(project / "research.toml")
+        identification = load_toml(project / "artifacts/research/identification-card.toml")
+        data_readiness = load_toml(project / "artifacts/research/data-readiness.toml")
+        robustness = load_toml(project / "artifacts/research/robustness-plan.toml")
+        mechanisms = load_toml(project / "artifacts/research/mechanism-map.toml")
+        result_rows = load_csv(project / "artifacts/empirical/results.csv")
+        manifest = require_results_manifest(project, rows=result_rows)
+        formal_results = [
+            _numeric_result(row) for row in result_rows if row.get("status") == "formal"
+        ]
+    except (OSError, TypeError, ValueError) as exc:
+        report.add("error", "theory_evidence_binding", str(exc), path)
+        return
+    research = research_config.get("research")
+    project_metadata = research_config.get("project")
+    robustness_tests = robustness.get("test", [])
+    mechanism_evidence = mechanisms.get("mechanism", [])
+    if (
+        not isinstance(research, dict)
+        or not isinstance(project_metadata, dict)
+        or not isinstance(identification, dict)
+        or not isinstance(data_readiness, dict)
+        or not isinstance(robustness_tests, list)
+        or any(not isinstance(item, dict) for item in robustness_tests)
+        or not isinstance(mechanism_evidence, list)
+        or any(not isinstance(item, dict) for item in mechanism_evidence)
+    ):
+        report.add(
+            "error",
+            "theory_evidence_binding",
+            "Current research artifacts cannot reproduce the Opus evidence package.",
+            path,
+        )
+        return
+    expected = build_theory_evidence(
+        generated_at=str(generated_at),
+        research=research,
+        project_metadata=project_metadata,
+        data_readiness=data_readiness,
+        identification=identification,
+        formal_results=formal_results,
+        robustness_tests=robustness_tests,
+        mechanism_evidence=mechanism_evidence,
+        results_manifest_sha256=sha256_file(project / MANIFEST_RELATIVE),
+        results_manifest_sealed_at=str(manifest.get("sealed_at", "")),
+    )
+    if evidence != expected:
+        report.add(
+            "error",
+            "theory_evidence_changed",
+            "Opus evidence differs from the current sealed results and research contracts.",
+            path,
+        )
 
 
 def _string_array(
@@ -313,6 +397,7 @@ def import_theory_return(
     if not isinstance(evidence, dict):
         report.add("error", "theory_import_evidence", "Opus evidence must be a JSON object.", evidence_path)
         return report
+    _validate_evidence_binding(project, evidence, evidence_path, report)
     manifest_reference = evidence.get("results_manifest")
     current_manifest = project / MANIFEST_RELATIVE
     if (
@@ -426,6 +511,7 @@ def validate_theory_state(project: Path, *, required: bool = False) -> Report:
     if not isinstance(evidence, dict):
         report.add("error", "theory_state_input", "Opus evidence is not an object.", evidence_path)
         return report
+    _validate_evidence_binding(project, evidence, evidence_path, report)
     manifest_reference = evidence.get("results_manifest")
     current_manifest = project / MANIFEST_RELATIVE
     if (
@@ -453,10 +539,64 @@ def validate_theory_state(project: Path, *, required: bool = False) -> Report:
         path=return_path,
     )
     report.extend(validation)
+    if isinstance(return_value, dict) and status.get("model") != return_value.get("model"):
+        report.add(
+            "error",
+            "theory_status_model",
+            "Theory status model does not match the imported return.",
+            status_path,
+        )
+    imported_at = _timestamp(status.get("imported_at"))
+    if imported_at is None:
+        report.add("error", "theory_status_time", "Theory imported_at is missing or invalid.", status_path)
+
+    citations_path = project / "artifacts/writing/citations.jsonl"
+    try:
+        citation_records = load_jsonl(citations_path)
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as exc:
+        report.add("error", "theory_citation_audit", str(exc), citations_path)
+        citation_records = []
+    citation_by_key = {
+        str(record.get("citation_key", "")).strip(): record
+        for record in citation_records
+        if _nonempty_string(record.get("citation_key"))
+    }
+    if isinstance(return_value, dict):
+        theory = return_value.get("theory")
+        assumptions = theory.get("assumptions", []) if isinstance(theory, dict) else []
+        if isinstance(assumptions, list):
+            for assumption in assumptions:
+                if not isinstance(assumption, dict):
+                    continue
+                assumption_id = str(assumption.get("assumption_id", "")).strip()
+                citation_keys = assumption.get("citation_keys", [])
+                if not isinstance(citation_keys, list):
+                    continue
+                for citation_key in citation_keys:
+                    record = citation_by_key.get(str(citation_key).strip())
+                    if (
+                        record is None
+                        or record.get("status") != "verified"
+                        or not _nonempty_string(record.get("verified_against"))
+                        or not _nonempty_string(record.get("locator"))
+                        or _timestamp(record.get("checked_at")) is None
+                    ):
+                        report.add(
+                            "error",
+                            "theory_citation_unverified",
+                            f"Theory assumption {assumption_id!r} uses an unverified citation: {citation_key}",
+                            citations_path,
+                        )
     if state == "approved":
-        for key in ("approved_at", "reviewer", "review_note"):
-            if not _nonempty_string(status.get(key)):
-                report.add("error", "theory_approval", f"Approved theory lacks {key}.", status_path)
+        approved_at = _timestamp(status.get("approved_at"))
+        if approved_at is None:
+            report.add("error", "theory_approval", "Approved theory lacks a valid approved_at.", status_path)
+        elif imported_at is not None and approved_at < imported_at:
+            report.add("error", "theory_approval", "Theory approval predates its import.", status_path)
+        if not _nonempty_string(status.get("reviewer")):
+            report.add("error", "theory_approval", "Approved theory lacks reviewer.", status_path)
+        if not _nonempty_string(status.get("review_note")) or len(str(status.get("review_note", "")).strip()) < 12:
+            report.add("error", "theory_approval", "Approved theory lacks a substantive review_note.", status_path)
     elif required:
         report.add("error", "theory_unreviewed", "Imported theory has not been explicitly approved.", status_path)
     return report

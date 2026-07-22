@@ -16,13 +16,17 @@ The project retains methodological and evidence boundaries while removing defaul
 state machines, repeated personas, whole-suite prompt loading, and automatic agent
 teams. It uses no model fine-tuning.
 
-Version 1.3 makes four boundaries explicit:
+Version 1.3.1 makes these boundaries explicit:
 
 - `econos route` selects from a code allowlist and materializes exactly one task route;
 - `run-pipeline` seals formal results to the fresh do-files and logs from that run;
 - `import-theory` binds an Opus return to the current evidence and result-run hashes;
 - independent reviewer findings remain in a sidecar and unresolved blocking findings
-  prevent formal completion.
+  prevent formal completion;
+- every referenced formal stage must exist before execution, and a run that changes
+  formal code or its sealed research contracts cannot be sealed;
+- rendered tables and Opus handoff files cannot escape their project-owned output
+  directories.
 
 These controls have deliberately limited claims. A route manifest is not a filesystem
 sandbox. A result manifest detects post-run edits but does not authenticate the
@@ -82,15 +86,19 @@ econos render-tables workspaces/my-paper
 econos package-theory workspaces/my-paper
 ```
 
-`run-pipeline` requires a freshly rewritten `results.csv`, fresh source logs, unchanged
-protected data, and successful Stata execution before writing
-`results.manifest.json`. Strict validation, writing lint, tables, and theory packaging
-reject a missing or mismatched manifest.
+`run-pipeline` requires every referenced stage to exist before execution. It then
+requires a freshly rewritten `results.csv`, fresh source logs, unchanged protected
+data, unchanged formal code and research contracts, and successful Stata execution
+before writing `results.manifest.json`. The manifest binds the research question,
+data-readiness definition, identification card, result ledger, do-files, and logs.
+Strict validation, writing lint, tables, and theory packaging reject a missing or
+mismatched manifest.
 
 Tables are deterministic views of the sealed ledger. Coefficients, uncertainty,
 stars, sample size, fixed effects, and notes are never manually supplied to rendered
 DOCX or LaTeX output. PDF is a visual preview because LibreOffice may embed
-conversion-time metadata.
+conversion-time metadata. Table output stays under `output/`; the CLI rejects an
+outside or symlink-escaped output directory.
 
 ## Opus round trip
 
@@ -100,6 +108,8 @@ conversion-time metadata.
 - `opus_evidence.json`;
 - `opus_return_contract.json`;
 - `opus_return_instructions.md`.
+
+These files stay under the project `handoff/` directory.
 
 Ask Opus 4.6 for a completed return JSON plus a Markdown theory section. Import and
 review them with:

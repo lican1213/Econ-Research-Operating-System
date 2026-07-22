@@ -5,9 +5,16 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import TypeVar
 
-from .common import Report, load_toml
-from .provenance import RESULTS_RELATIVE, configured_master_dofile, seal_results_manifest
+from .common import Report, load_toml, sha256_file
+from .provenance import (
+    CONTRACT_RELATIVES,
+    RESULTS_RELATIVE,
+    configured_master_dofile,
+    seal_results_manifest,
+)
+from .stata_syntax import logical_lines, referenced_dofiles
 
 
 STATA_CANDIDATES = (
@@ -29,16 +36,40 @@ LOG_ERROR_PATTERNS = (
     re.compile(r"(?:command .+ is unrecognized|file .+ not found)", re.IGNORECASE),
 )
 
-DOFILE_REFERENCE = re.compile(r"[\"'](?P<path>[^\"']+\.do)[\"']", re.IGNORECASE)
-RAW_PATH = re.compile(r"(?:^|[\"'\s])data[\\/]raw(?:[\\/\"'\s]|$)", re.IGNORECASE)
-STATA_PREFIX = r"(?:(?:capture|quietly|noisily)\s+)*"
-RAW_WRITE_COMMAND = re.compile(
-    rf"^\s*{STATA_PREFIX}(?:save\b|export\s+(?:delimited|excel)\b|outsheet\b|putexcel\s+set\b|"
-    r"erase\b|rm\b|file\s+open\b|copy\b)",
+RAW_PATH = re.compile(
+    r"(?:^|[\"'\s(,=])(?:\.[\\/]+)*data[\\/]+(?:\.[\\/]+)*raw"
+    r"(?:[\\/]+|[\"'\s),]|$)",
     re.IGNORECASE,
 )
+STATA_PREFIX = r"(?:(?:capture|cap|quietly|qui|noisily|noi)(?:\s*:\s*|[ \t]+))*"
+RAW_WRITE_COMMAND = re.compile(
+    rf"^\s*{STATA_PREFIX}(?:sa(?:v(?:e(?:o(?:l(?:d)?)?)?)?)?\b|exp(?:ort)?\b|"
+    r"outf(?:i(?:l(?:e)?)?)?\b|outs(?:heet)?\b|"
+    r"putexcel\s+set\b|putdocx\s+save\b|putpdf\s+save\b|"
+    r"er(?:a(?:s(?:e)?)?)?\b|rm\b|file\s+open\b|cop(?:y)?\b|"
+    r"postf(?:i(?:l(?:e)?)?)?\b|est(?:imates)?\s+sa(?:v(?:e)?)?\b|"
+    r"gr(?:aph)?\s+(?:sa(?:v(?:e)?)?|exp(?:ort)?)\b|"
+    r"collect\s+(?:sa(?:v(?:e)?)?|exp(?:ort)?)\b|frames\s+save\b|"
+    r"xmlsave\b|translate\b|log\s+using\b)",
+    re.IGNORECASE,
+)
+SAVING_OPTION = re.compile(r"\bsav(?:i(?:n(?:g)?)?)?\s*\(", re.IGNORECASE)
 EXTERNAL_COMMAND = re.compile(
-    rf"^\s*{STATA_PREFIX}(?:!|shell\b|unix\b|winexec\b|python\s*:|python\s+script\b|java\s*:)",
+    rf"^\s*{STATA_PREFIX}(?:!|sh(?:e(?:l(?:l)?)?)?\b|un(?:i(?:x)?)?\b|win(?:e(?:x(?:e(?:c)?)?)?)?\b|"
+    r"py(?:t(?:h(?:o(?:n)?)?)?)?\b|jav(?:a)?\b)",
+    re.IGNORECASE,
+)
+SEMICOLON_DELIMITER = re.compile(r"^\s*#delimit\s+;\s*$", re.IGNORECASE)
+WORKING_DIRECTORY_COMMAND = re.compile(
+    rf"^\s*{STATA_PREFIX}(?:cd|chd(?:i(?:r)?)?)\b",
+    re.IGNORECASE,
+)
+ABSOLUTE_PATH = re.compile(
+    r"(?:^|[\"'\s(,=])(?:[A-Za-z]:[\\/]|~[\\/]|/(?![/*\s])|\\\\)",
+    re.IGNORECASE,
+)
+PARENT_PATH = re.compile(
+    r"(?:^|[\\/\"'\s(,=])\.\.(?:[\\/]|[\"'\s),]|$)",
     re.IGNORECASE,
 )
 
@@ -58,11 +89,17 @@ def find_stata(explicit: str | None = None) -> str | None:
 
 
 FileState = tuple[int, int, int, int]
+ContentState = tuple[int, str]
+SnapshotState = TypeVar("SnapshotState")
 
 
 def _file_state(path: Path) -> FileState:
     stat = path.stat()
     return (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino)
+
+
+def _content_state(path: Path) -> ContentState:
+    return (path.stat().st_size, sha256_file(path))
 
 
 def _path_snapshot(root: Path) -> dict[str, FileState]:
@@ -79,6 +116,35 @@ def _path_snapshot(root: Path) -> dict[str, FileState]:
 
 def _raw_snapshot(project: Path) -> dict[str, FileState]:
     return _path_snapshot(project / "data/raw")
+
+
+def _formal_code_snapshot(
+    project: Path,
+    entry_dofile: Path,
+    audited_dofiles: list[Path],
+) -> dict[str, ContentState]:
+    project = project.resolve()
+    dofiles_root = (project / "dofiles").resolve()
+    snapshot = {
+        f"dofiles/{path.relative_to(dofiles_root).as_posix()}": _content_state(path)
+        for path in dofiles_root.rglob("*")
+        if path.is_file()
+    }
+    for path in (entry_dofile, *audited_dofiles):
+        resolved = path.resolve()
+        relative = resolved.relative_to(project).as_posix()
+        snapshot[relative] = _content_state(resolved)
+    return snapshot
+
+
+def _research_contract_snapshot(project: Path) -> dict[str, ContentState]:
+    project = project.resolve()
+    snapshot: dict[str, ContentState] = {}
+    for relative in CONTRACT_RELATIVES:
+        path = project / relative
+        if path.is_file():
+            snapshot[relative.as_posix()] = _content_state(path)
+    return snapshot
 
 
 def _configured_external_roots(project: Path, report: Report) -> list[Path]:
@@ -156,8 +222,8 @@ def _external_snapshots(roots: list[Path]) -> dict[str, dict[str, FileState]]:
 
 
 def _snapshot_changes(
-    before: dict[str, FileState],
-    after: dict[str, FileState],
+    before: dict[str, SnapshotState],
+    after: dict[str, SnapshotState],
 ) -> list[str]:
     changed = set(before) ^ set(after)
     changed.update(key for key in set(before) & set(after) if before[key] != after[key])
@@ -183,6 +249,8 @@ def _static_audit(
     allow_external_commands: bool = False,
 ) -> None:
     text = dofile.read_text(encoding="utf-8-sig", errors="replace")
+    executable_lines = logical_lines(text)
+    executable_text = "\n".join(line for _line_number, line in executable_lines)
     checks = {
         "version": re.compile(r"^\s*version\s+\d+", re.MULTILINE | re.IGNORECASE),
         "set_more_off": re.compile(r"^\s*set\s+more\s+off", re.MULTILINE | re.IGNORECASE),
@@ -190,9 +258,26 @@ def _static_audit(
         "log_using": re.compile(r"\blog\s+using\b", re.IGNORECASE),
     }
     for code, pattern in checks.items():
-        if not pattern.search(text):
+        if not pattern.search(executable_text):
             report.add("error", f"stata_{code}", f"Do-file lacks required {code.replace('_', ' ')}.", dofile)
-    for line_number, line in enumerate(text.splitlines(), 1):
+    for line_number, line in executable_lines:
+        write_intent = RAW_WRITE_COMMAND.search(line) or SAVING_OPTION.search(line)
+        if SEMICOLON_DELIMITER.match(line):
+            report.add(
+                "error",
+                "stata_delimiter",
+                "#delimit ; is not supported by the static auditor; use one command per line.",
+                dofile,
+                line_number,
+            )
+        if WORKING_DIRECTORY_COMMAND.search(line):
+            report.add(
+                "error",
+                "stata_working_directory",
+                "Formal do-files must keep the project root as the working directory.",
+                dofile,
+                line_number,
+            )
         if EXTERNAL_COMMAND.search(line) and not allow_external_commands:
             report.add(
                 "error",
@@ -201,7 +286,7 @@ def _static_audit(
                 dofile,
                 line_number,
             )
-        if RAW_WRITE_COMMAND.search(line) and RAW_PATH.search(line):
+        if write_intent and RAW_PATH.search(line):
             report.add(
                 "error",
                 "raw_data_write",
@@ -209,7 +294,15 @@ def _static_audit(
                 dofile,
                 line_number,
             )
-    if re.search(r"(?:[A-Za-z]:[\\/]|/(?:Users|home|root)/)", text):
+        if write_intent and (ABSOLUTE_PATH.search(line) or PARENT_PATH.search(line)):
+            report.add(
+                "error",
+                "external_write_path",
+                "Write commands must use project-relative paths that do not traverse to a parent directory.",
+                dofile,
+                line_number,
+            )
+    if ABSOLUTE_PATH.search(executable_text):
         report.add("warning", "absolute_path", "Do-file contains a machine-specific absolute path.", dofile)
 
 
@@ -226,8 +319,8 @@ def _audit_referenced_dofiles(
     while pending:
         current = pending.pop()
         text = current.read_text(encoding="utf-8-sig", errors="replace")
-        for match in DOFILE_REFERENCE.finditer(text):
-            reference = Path(match.group("path"))
+        for reference_text in referenced_dofiles(text):
+            reference = Path(reference_text)
             candidate = reference if reference.is_absolute() else project / reference
             candidate = candidate.resolve()
             try:
@@ -240,7 +333,23 @@ def _audit_referenced_dofiles(
                     current,
                 )
                 continue
-            if candidate in seen or not candidate.is_file():
+            if candidate in seen:
+                continue
+            if not candidate.is_file():
+                if any(marker in reference_text for marker in ("`", "'", "$")):
+                    report.add(
+                        "error",
+                        "dynamic_stage_dofile",
+                        f"Dynamic do-file reference cannot be resolved for audit: {reference}",
+                        current,
+                    )
+                else:
+                    report.add(
+                        "error",
+                        "missing_stage_dofile",
+                        f"Referenced do-file must exist before the formal audit: {reference}",
+                        current,
+                    )
                 continue
             seen.add(candidate)
             _static_audit(
@@ -336,6 +445,8 @@ def run_stata(
     try:
         raw_before = _raw_snapshot(project)
         external_before = _external_snapshots(external_roots)
+        formal_code_before = _formal_code_snapshot(project, dofile, audited_stages)
+        contracts_before = _research_contract_snapshot(project)
         logs_before = _path_snapshot(project / "logs")
         outputs_before = _path_snapshot(project / "output")
         results_path = project / RESULTS_RELATIVE
@@ -368,6 +479,8 @@ def run_stata(
     try:
         raw_after = _raw_snapshot(project)
         external_after = _external_snapshots(external_roots)
+        formal_code_after = _formal_code_snapshot(project, dofile, audited_stages)
+        contracts_after = _research_contract_snapshot(project)
         logs_after = _path_snapshot(project / "logs")
         outputs_after = _path_snapshot(project / "output")
         results_after = _file_state(results_path) if results_path.is_file() else None
@@ -380,6 +493,8 @@ def run_stata(
         )
         raw_after = {}
         external_after = {}
+        formal_code_after = formal_code_before
+        contracts_after = contracts_before
         logs_after = logs_before
         outputs_after = outputs_before
         results_after = results_before
@@ -401,6 +516,26 @@ def run_stata(
             "external_data_changed",
             f"External input changed during the Stata run: {', '.join(changed[:10])}",
             root,
+        )
+
+    formal_code_changes = _snapshot_changes(formal_code_before, formal_code_after)
+    if formal_code_changes:
+        report.add(
+            "error",
+            "formal_code_changed",
+            "Formal do-files changed during execution and cannot be sealed: "
+            + ", ".join(formal_code_changes[:10]),
+            project / "dofiles",
+        )
+
+    contract_changes = _snapshot_changes(contracts_before, contracts_after)
+    if contract_changes:
+        report.add(
+            "error",
+            "research_contract_changed",
+            "Research contracts changed during execution and cannot be sealed: "
+            + ", ".join(contract_changes[:10]),
+            project,
         )
 
     fresh_logs = _changed_files(project / "logs", logs_before, logs_after)
@@ -431,6 +566,8 @@ def run_stata(
             "raw_data_unchanged": not raw_changes,
             "external_data_unchanged": not external_changes,
             "external_data_changes": external_changes,
+            "formal_code_unchanged": not formal_code_changes,
+            "research_contracts_unchanged": not contract_changes,
             "seal_results_requested": seal_results,
             "result_ledger_rewritten": results_after is not None and results_after != results_before,
         }
@@ -450,6 +587,8 @@ def run_stata(
                 ),
                 raw_data_unchanged=not raw_changes,
                 external_data_unchanged=not external_changes,
+                formal_code_unchanged=not formal_code_changes,
+                research_contracts_unchanged=not contract_changes,
             )
             report.metadata["results_manifest"] = str(manifest_path)
         except (OSError, UnicodeError, ValueError) as exc:

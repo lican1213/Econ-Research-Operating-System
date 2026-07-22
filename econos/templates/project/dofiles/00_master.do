@@ -17,7 +17,7 @@ log close
 
 log using "logs/00_master.log", replace text
 
-* 正式流水线只调用编号阶段；探索代码不得从这里运行。
+* 正式流水线只调用预先存在且通过审计的编号阶段；探索代码不得从这里运行。
 local stages ///
     "dofiles/01_clean/01_clean.do" ///
     "dofiles/02_construct/01_construct.do" ///
@@ -25,14 +25,12 @@ local stages ///
     "dofiles/04_output/01_tables.do"
 
 foreach stage of local stages {
-    capture confirm file "`stage'"
-    if !_rc {
-        noisily do "`stage'"
-        if _rc {
-            display as error "Formal pipeline failed at `stage' (rc=" _rc ")"
-            log close
-            exit _rc
-        }
+    capture noisily do "`stage'"
+    local stage_rc = _rc
+    if `stage_rc' {
+        display as error "Formal pipeline failed at `stage' with rc `stage_rc'"
+        log close
+        exit `stage_rc'
     }
 }
 
